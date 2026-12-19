@@ -1,0 +1,21 @@
+[package]
+name = "tapelint-parsers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-code-execution Rust AST parsers for JSON Schema, Python (Pydantic/dataclass/TypedDict/DSPy), and TypeScript/JavaScript (Zod/Ax/interfaces)."
+
+[dependencies]
+indexmap.workspace = true
+oxc_allocator.workspace = true
+oxc_ast.workspace = true
+oxc_parser.workspace = true
+oxc_span.workspace = true
+regex.workspace = true
+rustpython-parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tapelint-core.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // .tool_input.path // empty'); case \"$f\" in *.py|*.ts|*.tsx|*.js|*.json) [ -f \"$f\" ] && tapelint check \"$f\" ;; esac"
+          }
+        ]
+      }
+    ]
+  }
+}

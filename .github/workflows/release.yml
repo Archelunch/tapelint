@@ -1,0 +1,224 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  id-token: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-binaries:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            ext: tar.gz
+            bin: tapelint
+            npm_pkg: darwin-arm64
+            npm_os: darwin
+            npm_cpu: arm64
+          - os: macos-14
+            target: x86_64-apple-darwin
+            ext: tar.gz
+            bin: tapelint
+            npm_pkg: darwin-x64
+            npm_os: darwin
+            npm_cpu: x64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+            bin: tapelint
+            npm_pkg: linux-x64-gnu
+            npm_os: linux
+            npm_cpu: x64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: tar.gz
+            bin: tapelint
+            npm_pkg: linux-arm64-gnu
+            npm_os: linux
+            npm_cpu: arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+            bin: tapelint.exe
+            npm_pkg: win32-x64-msvc
+            npm_os: win32
+            npm_cpu: x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }} --bin tapelint
+      - name: Package archive (Unix)
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/
+          tar -czf "dist/tapelint-${{ matrix.target }}.tar.gz" -C dist "${{ matrix.bin }}"
+      - name: Package archive (Windows)
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/
+          Compress-Archive -Path "dist/${{ matrix.bin }}" -DestinationPath "dist/tapelint-${{ matrix.target }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: |
+            dist/tapelint-${{ matrix.target }}.${{ matrix.ext }}
+            dist/${{ matrix.bin }}
+
+  github-release:
+    name: Create GitHub Release
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: artifacts
+          merge-multiple: true
+      - name: Compute SHA256SUMS
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum tapelint-*.tar.gz tapelint-*.zip > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/tapelint-*.tar.gz
+            artifacts/tapelint-*.zip
+            artifacts/SHA256SUMS.txt
+
+  pypi-wheels:
+    name: Build PyPI wheels (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64
+            manylinux: auto
+          - os: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: auto
+          - os: macos-14
+            target: aarch64-apple-darwin
+            manylinux: ""
+          - os: macos-14
+            target: x86_64-apple-darwin
+            manylinux: ""
+          - os: windows-latest
+            target: x64
+            manylinux: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: bindings/python
+          target: ${{ matrix.target }}
+          args: --release --out ../../wheels
+          manylinux: ${{ matrix.manylinux }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.target }}
+          path: wheels
+
+  pypi-publish:
+    name: Publish to PyPI
+    if: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' }}
+    needs: pypi-wheels
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/tapelint
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          path: wheels
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: wheels
+
+  npm-publish:
+    name: Publish to npm
+    if: ${{ vars.ENABLE_NPM_PUBLISH == 'true' }}
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/tapelint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: artifacts
+      - name: Assemble and publish platform packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          publish_platform() {
+            local target="$1" pkg="$2" os_name="$3" cpu="$4" bin="$5"
+            local dir="npm-stage/${pkg}"
+            mkdir -p "${dir}/bin"
+            cp "artifacts/binary-${target}/${bin}" "${dir}/bin/${bin}"
+            chmod +x "${dir}/bin/${bin}" || true
+            cat > "${dir}/package.json" <<EOF
+          {
+            "name": "@tapelint/${pkg}",
+            "version": "${VERSION}",
+            "license": "MIT",
+            "os": ["${os_name}"],
+            "cpu": ["${cpu}"],
+            "files": ["bin/"]
+          }
+          EOF
+            npm publish "${dir}" --provenance --access public
+          }
+
+          publish_platform aarch64-apple-darwin darwin-arm64 darwin arm64 tapelint
+          publish_platform x86_64-apple-darwin darwin-x64 darwin x64 tapelint
+          publish_platform x86_64-unknown-linux-gnu linux-x64-gnu linux x64 tapelint
+          publish_platform aarch64-unknown-linux-gnu linux-arm64-gnu linux arm64 tapelint
+          publish_platform x86_64-pc-windows-msvc win32-x64-msvc win32 x64 tapelint.exe
+
+          VERSION="${VERSION}" node -e '
+            const fs = require("fs");
+            const p = "bindings/npm/package.json";
+            const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+            const v = process.env.VERSION;
+            pkg.version = v;
+            for (const k of Object.keys(pkg.optionalDependencies || {})) {
+              pkg.optionalDependencies[k] = v;
+            }
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+          npm publish bindings/npm --provenance --access public

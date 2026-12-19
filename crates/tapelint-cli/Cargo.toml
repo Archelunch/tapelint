@@ -1,0 +1,26 @@
+[package]
+name = "tapelint-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "CLI and MCP server binary for tapelint."
+
+[[bin]]
+name = "tapelint"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+ignore.workspace = true
+indexmap.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tapelint-core.workspace = true
+tapelint-parsers.workspace = true
+tapelint-probe.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true

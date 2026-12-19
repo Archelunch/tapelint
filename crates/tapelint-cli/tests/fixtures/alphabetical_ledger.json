@@ -1,0 +1,29 @@
+{
+  "title": "AlphabeticalLedger",
+  "type": "object",
+  "properties": {
+    "final_answer": {
+      "type": "integer",
+      "description": "Final balance after all events."
+    },
+    "steps": {
+      "type": "array",
+      "description": "One causal step per event.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "after": { "type": "integer" },
+          "before": { "type": "integer" },
+          "delta": { "type": "integer" },
+          "op": { "type": "string" },
+          "rule": { "type": "string" },
+          "step": { "type": "integer" }
+        },
+        "required": ["after", "before", "delta", "op", "rule", "step"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["final_answer", "steps"],
+  "additionalProperties": false
+}

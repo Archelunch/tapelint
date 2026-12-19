@@ -1,0 +1,48 @@
+{
+  "name": "tapelint",
+  "version": "0.1.0",
+  "description": "Fast static linter and live wire-order probe for LLM structured-output schemas (Zod, @ax-llm/ax, JSON Schema, Pydantic)",
+  "license": "MIT",
+  "keywords": [
+    "llm",
+    "structured-outputs",
+    "json-schema",
+    "zod",
+    "ax-llm",
+    "linter",
+    "mcp"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Archelunch/tapelint.git",
+    "directory": "bindings/npm"
+  },
+  "homepage": "https://github.com/Archelunch/tapelint",
+  "bugs": {
+    "url": "https://github.com/Archelunch/tapelint/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "bin": {
+    "tapelint": "./bin/tapelint.js"
+  },
+  "files": [
+    "bin/",
+    "index.js",
+    "index.d.ts",
+    "README.md"
+  ],
+  "optionalDependencies": {
+    "@tapelint/darwin-arm64": "0.1.0",
+    "@tapelint/darwin-x64": "0.1.0",
+    "@tapelint/linux-x64-gnu": "0.1.0",
+    "@tapelint/linux-arm64-gnu": "0.1.0",
+    "@tapelint/win32-x64-msvc": "0.1.0"
+  },
+  "scripts": {
+    "test": "node --check bin/tapelint.js && node --check index.js"
+  }
+}

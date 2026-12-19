@@ -1,0 +1,35 @@
+{
+  "title": "InvoiceExtraction",
+  "type": "object",
+  "properties": {
+    "check_number": { "type": "string" },
+    "plan_id": { "type": "string" },
+    "work_hours": { "type": "number" },
+    "customer_notes": { "type": "string" },
+    "billing_address": { "$ref": "#/$defs/Address" },
+    "line_items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/LineItem" }
+    }
+  },
+  "$defs": {
+    "Address": {
+      "type": "object",
+      "properties": {
+        "city": { "type": "string" },
+        "country": { "type": "string" },
+        "postal_code": { "type": "string" },
+        "street": { "type": "string" }
+      }
+    },
+    "LineItem": {
+      "type": "object",
+      "properties": {
+        "description": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "sku": { "type": "string" },
+        "unit_price": { "type": "number" }
+      }
+    }
+  }
+}

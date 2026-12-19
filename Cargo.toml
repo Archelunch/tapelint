@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tapelint-core",
+    "crates/tapelint-parsers",
+    "crates/tapelint-probe",
+    "crates/tapelint-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT"
+repository = "https://github.com/Archelunch/tapelint"
+homepage = "https://github.com/Archelunch/tapelint"
+description = "Zero-runtime-dependency Rust linter, live wire-order probe, budget advisor, and MCP server for LLM structured outputs."
+
+[workspace.dependencies]
+tapelint-core = { path = "crates/tapelint-core", version = "0.1.0" }
+tapelint-parsers = { path = "crates/tapelint-parsers", version = "0.1.0" }
+tapelint-probe = { path = "crates/tapelint-probe", version = "0.1.0" }
+
+clap = { version = "4.5", features = ["derive", "env"] }
+ignore = "0.4"
+indexmap = { version = "2.7", features = ["serde"] }
+oxc_allocator = "0.133"
+oxc_ast = "0.133"
+oxc_parser = "0.133"
+oxc_span = "0.133"
+rayon = "1.10"
+regex = "1.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustpython-parser = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+toml = "0.8"
+url = "2.5"

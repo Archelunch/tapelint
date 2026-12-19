@@ -1,0 +1,284 @@
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+fn bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_tapelint"))
+}
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+#[test]
+fn check_pydantic_clean_passes_zero_issues() {
+    let out = Command::new(bin())
+        .args([
+            "check",
+            "--strict",
+            "--format",
+            "json",
+            fixture("pydantic_clean_pass.py").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert!(
+        out.status.success(),
+        "expected pass, stderr={}, stdout={}",
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["summary"]["errors"], 0);
+    assert_eq!(val["summary"]["warnings"], 0);
+    assert_eq!(val["summary"]["infos"], 0);
+}
+
+#[test]
+fn check_pydantic_fail_detects_tl001_tl004_tl009() {
+    let out = Command::new(bin())
+        .args([
+            "check",
+            "--format",
+            "json",
+            fixture("pydantic_alphabetical_fail.py").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert_eq!(out.status.code(), Some(1));
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rule_ids: Vec<String> = val["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["issues"].as_array().unwrap().iter())
+        .map(|i| i["rule_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(rule_ids.contains(&"TL001".to_string()), "{rule_ids:?}");
+    assert!(rule_ids.contains(&"TL004".to_string()), "{rule_ids:?}");
+    assert!(rule_ids.contains(&"TL009".to_string()), "{rule_ids:?}");
+}
+
+#[test]
+fn check_zod_and_interface_fail_and_clean() {
+    let fail = Command::new(bin())
+        .args([
+            "check",
+            "--format",
+            "json",
+            fixture("zod_fail.ts").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert_eq!(fail.status.code(), Some(1));
+    let val: serde_json::Value = serde_json::from_slice(&fail.stdout).unwrap();
+    let rule_ids: Vec<String> = val["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["issues"].as_array().unwrap().iter())
+        .map(|i| i["rule_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(rule_ids.contains(&"TL002".to_string()), "{rule_ids:?}");
+    assert!(rule_ids.contains(&"TL009".to_string()), "{rule_ids:?}");
+
+    let clean = Command::new(bin())
+        .args([
+            "check",
+            "--strict",
+            fixture("zod_clean.ts").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert!(
+        clean.status.success(),
+        "stdout={}",
+        String::from_utf8_lossy(&clean.stdout)
+    );
+}
+
+#[test]
+fn check_ax_signature_fail_caught_with_strict() {
+    let out = Command::new(bin())
+        .args([
+            "check",
+            "--strict",
+            "--format",
+            "json",
+            fixture("ax_signature_fail.ts").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert_eq!(out.status.code(), Some(1));
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rule_ids: Vec<String> = val["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r["issues"].as_array().unwrap().iter())
+        .map(|i| i["rule_id"].as_str().unwrap().to_string())
+        .collect();
+    assert!(rule_ids.contains(&"TL001".to_string()) || rule_ids.contains(&"TL004".to_string()));
+}
+
+#[test]
+fn check_json_invoice_dto_passes_and_sarif_valid() {
+    let dto = Command::new(bin())
+        .args([
+            "check",
+            "--strict",
+            fixture("invoice_dto.json").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint");
+    assert!(dto.status.success());
+
+    let sarif = Command::new(bin())
+        .args([
+            "check",
+            "--format",
+            "sarif",
+            fixture("alphabetical_ledger.json").to_str().unwrap(),
+        ])
+        .output()
+        .expect("run tapelint sarif");
+    assert_eq!(sarif.status.code(), Some(1));
+    let val: serde_json::Value = serde_json::from_slice(&sarif.stdout).unwrap();
+    assert_eq!(val["version"], "2.1.0");
+    assert_eq!(val["runs"][0]["tool"]["driver"]["name"], "tapelint");
+    assert!(!val["runs"][0]["results"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn check_fix_repairs_alphabetical_json_schema() {
+    let tmp_dir = std::env::temp_dir().join(format!("tapelint_fix_test_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp_file = tmp_dir.join("ledger.json");
+    std::fs::copy(fixture("alphabetical_ledger.json"), &tmp_file).unwrap();
+
+    let out = Command::new(bin())
+        .args(["check", "--fix", "--strict", tmp_file.to_str().unwrap()])
+        .output()
+        .expect("run tapelint --fix");
+    assert!(
+        out.status.success(),
+        "expected fixed schema to pass cleanly; stdout={}, stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn budget_command_outputs_json_and_snippet() {
+    let out = Command::new(bin())
+        .args([
+            "budget",
+            "--max-tokens",
+            "8192",
+            "--reserve",
+            "256",
+            "--target",
+            "vllm",
+            "--schema",
+            fixture("alphabetical_ledger.json").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("run tapelint budget");
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["reasoning_max_tokens"], 7936);
+    assert!(val["config_snippet"].as_str().unwrap().contains("7936"));
+    assert!(val["upstream_note"].as_str().unwrap().contains("vLLM"));
+}
+
+#[test]
+fn mcp_stdio_initialize_list_and_call() {
+    let mut child = Command::new(bin())
+        .arg("mcp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn tapelint mcp");
+
+    let reqs = [
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05"}
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized"
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list"
+        }),
+        serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "tapelint_check",
+                "arguments": {
+                    "path": fixture("alphabetical_ledger.json").to_str().unwrap()
+                }
+            }
+        }),
+    ];
+
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        for r in &reqs {
+            writeln!(stdin, "{r}").unwrap();
+        }
+    }
+
+    let output = child.wait_with_output().expect("wait mcp");
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<serde_json::Value> = stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid json-rpc response"))
+        .collect();
+
+    assert_eq!(
+        lines.len(),
+        3,
+        "expected 3 responses (notification ignored)"
+    );
+    assert_eq!(lines[0]["id"], 1);
+    assert_eq!(lines[0]["result"]["serverInfo"]["name"], "tapelint");
+    assert_eq!(lines[1]["id"], 2);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(lines[2]["id"], 3);
+    assert_eq!(lines[2]["result"]["isError"], true);
+    let check_text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(check_text.contains("TL001"));
+}
+
+#[test]
+fn init_scaffolds_tapelint_toml() {
+    let tmp_dir = std::env::temp_dir().join(format!("tapelint_init_test_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+
+    let out = Command::new(bin())
+        .arg("init")
+        .current_dir(&tmp_dir)
+        .output()
+        .expect("run tapelint init");
+    assert!(out.status.success());
+    assert!(tmp_dir.join("tapelint.toml").is_file());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

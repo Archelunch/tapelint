@@ -1,0 +1,25 @@
+- id: tapelint
+  name: tapelint
+  description: Check LLM structured-output schemas (Pydantic, DSPy, Zod, @ax-llm/ax, JSON Schema) for causal key-order and constraint hazards.
+  entry: tapelint check
+  language: system
+  types_or: [python, ts, tsx, javascript, json]
+  require_serial: false
+
+- id: tapelint-strict
+  name: tapelint (strict)
+  description: Fail on both tapelint errors and warnings.
+  entry: tapelint check --strict
+  language: system
+  types_or: [python, ts, tsx, javascript, json]
+  require_serial: false
+  stages: [manual]
+
+- id: tapelint-fix
+  name: tapelint (autofix JSON Schema)
+  description: Reorder causally inverted JSON Schema properties in place.
+  entry: tapelint check --fix
+  language: system
+  types: [json]
+  require_serial: true
+  stages: [manual]
