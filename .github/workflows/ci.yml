@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
+      - run: cargo test --locked --workspace
 
   npm-wrapper:
     name: npm wrapper check
@@ -53,13 +53,19 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --bin tapelint
+      - run: cargo build --locked --release --bin tapelint
       - run: npm test
         working-directory: bindings/npm
       - run: node bindings/npm/bin/tapelint.js --help
+      - run: python3 scripts/check-versions.py
+      - run: node --check bindings/vscode/extension.js && node --check tests/editors/vscode.js
+      - name: Check the installation alias
+        run: |
+          cargo install --offline --path bindings/cargo --target-dir target --root "$RUNNER_TEMP/alias"
+          "$RUNNER_TEMP/alias/bin/tapelint" --version
 
   python-wheel:
     name: Python maturin wheel check
@@ -72,5 +78,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install maturin
-      - run: maturin build --release --out ../../dist
+      - run: maturin build --locked --release --out ../../dist
         working-directory: bindings/python
+      - name: Install the wheel and check a schema
+        run: |
+          python -m pip install --no-index dist/*.whl
+          tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json

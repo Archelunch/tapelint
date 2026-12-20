@@ -1,0 +1,38 @@
+{
+  "name": "tapelint",
+  "displayName": "Tapelint",
+  "description": "Check structured output schemas and reorder dependent fields.",
+  "version": "0.2.0",
+  "publisher": "Archelunch",
+  "license": "MIT",
+  "repository": "https://github.com/Archelunch/tapelint",
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Linters"],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:json",
+    "onLanguage:python",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact",
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Tapelint",
+      "properties": {
+        "tapelint.path": {
+          "type": "string",
+          "default": "tapelint",
+          "scope": "machine",
+          "description": "Path to the tapelint executable. Reload the window after changing it."
+        }
+      }
+    }
+  },
+  "dependencies": { "vscode-languageclient": "9.0.1" }
+}

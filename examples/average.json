@@ -1,0 +1,23 @@
+{
+  "title": "Average",
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "lhs": { "type": "number" },
+          "op": { "type": "string" },
+          "result": { "type": "number" },
+          "rhs": { "type": "number" }
+        },
+        "required": ["lhs", "op", "result", "rhs"],
+        "additionalProperties": false
+      }
+    },
+    "final_answer": { "type": "number" }
+  },
+  "required": ["steps", "final_answer"],
+  "additionalProperties": false
+}

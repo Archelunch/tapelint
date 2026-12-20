@@ -1,14 +1,14 @@
-# tapelint (npm package)
+# Tapelint for Node.js
 
-Native Rust linter and live wire-order probe for LLM structured-output schemas (`Zod`, `@ax-llm/ax`, JSON Schema, Pydantic, DSPy).
+The same LLM can return JSON fields in different orders on different providers. Tapelint checks dependencies in Zod and TypeScript declarations without running your code. Use [endpoint probes](https://github.com/Archelunch/tapelint#endpoint-probes) to compare the replies from your primary and backup providers.
 
 ## Build from source
 
-From the repository root, run the following commands.
+Try the bundled example from the repository root. The check reports TL001 and exits with status 1.
 
 ```sh
 cargo build --locked --release --bin tapelint
-node bindings/npm/bin/tapelint.js --help
+node bindings/npm/bin/tapelint.js check examples/average.json
 ```
 
 ## Programmatic usage
@@ -16,7 +16,7 @@ node bindings/npm/bin/tapelint.js --help
 ```ts
 const { check } = require("./bindings/npm");
 
-const { status, report } = check(["src/schemas.ts"], { strict: true });
+const { status, report } = check(["examples/average.json"], { strict: true });
 ```
 
 ## Binary resolution

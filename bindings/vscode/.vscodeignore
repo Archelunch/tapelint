@@ -1,0 +1,6 @@
+.vscodeignore
+package-lock.json
+**/*.map
+**/*.ts
+**/test/**
+**/tests/**

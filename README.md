@@ -1,29 +1,57 @@
 # tapelint
 
-Check structured output schemas before sending them to a model. For example, a step declared as `after, before, delta` asks a decoder that follows declaration order to produce the result before the operands. tapelint flags this order and can move `after` to the end.
+An LLM can pass your tests on one OpenRouter provider and give different answers on another. If your application uses a fallback, check both providers with examples you can verify.
 
-## Build and check
+Tapelint checks your schema for fields that depend on values the model writes later. Its [endpoint probes](#endpoint-probes) check the order of fields in the reply and whether the model runs out of room to answer. Your application still needs to verify the values.
 
-Build from the repository root with Rust 1.93 or newer.
+## A field order problem you can catch locally
+
+For example, alphabetical order puts `result` before `rhs`, the second number in an equation. If the model fills in the fields from left to right, here's what it has to write.
+
+```text
+                lhs     op    result    rhs
+As declared     128548   /       ?       3
+
+                lhs     op      rhs     result
+After the edit  128548   /       3        ?
+```
+
+A schema check can catch that dependency before a request goes out. Use a [probe](#endpoint-probes) to check the order that comes back. If your application imports the calculation, recompute it against the source numbers.
+
+## Try it on a copy
+
+From the repository root, build with Rust 1.93 or newer. The [example](examples/average.json) has one deliberate ordering error.
 
 ```sh
 cargo build --locked --release --bin tapelint
 export PATH="$PWD/target/release:$PATH"
-tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json
-tapelint check --format json crates/tapelint-cli/tests/fixtures/alphabetical_ledger.json
+workdir=$(mktemp -d)
+cp examples/average.json "$workdir/average.json"
+tapelint check "$workdir/average.json"
 ```
 
-The first check should pass. The second demonstrates an ordering error and exits with status 1. Use `--format sarif` for code scanning. Warnings fail the check with `--strict`.
+Expect TL001 on line 12 and exit status 1. The next command edits the copy in place. Check the file again to see whether the error is gone.
+
+```sh
+tapelint check --fix "$workdir/average.json"
+tapelint check "$workdir/average.json"
+```
+
+## Check your project
+
+Run `tapelint check path/to/schemas`. Use `--strict` to fail on warnings or `--format sarif` for code scanning. For a clean example, try `tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json`.
 
 Static checks read JSON Schema, Pydantic, DSPy signatures, dataclasses, TypedDict, Zod, Ax signatures and TypeScript object types without running the source. Local JSON pointers can resolve nested definitions. Dynamic declarations and external references may be skipped.
 
 - Run `tapelint init` to create `tapelint.toml`. Configure [rule severities](skills/tapelint/RULES.md) and [domain-specific field pairs](tapelint.example.toml). A check uses one configuration, discovered from the first path or supplied with `--config`.
 - Use `tapelint check --fix <file>` to reorder supported JSON Schema, Pydantic, DSPy, Zod and Ax declarations in place. Review the diff. Reordering can affect consumers, and the JSON formatter can change whitespace.
-- Pass `--instructions` to check prompt and schema conflicts. Use `tapelint budget --max-tokens 2048 --reserve 256` to estimate a token split. The endpoint determines whether a cap is enforced.
+- Pass `--instructions` to check prompt and schema conflicts. If a model runs out of room for JSON, try `tapelint budget --target vllm --max-tokens 8192 --reserve 256`. This suggests a reasoning limit of 7,936. Check a real reply to see whether the endpoint honors it.
 
 ## Editors
 
-Start `tapelint lsp` over standard input and output. Configure the editor's LSP client with the command `["tapelint", "lsp"]` and the file types you want checked. For example, in Neovim with a built-in LSP client that supports `vim.lsp.config` and `vim.lsp.enable`:
+For VS Code or Cursor, install the [Tapelint extension](bindings/vscode/README.md) from a VSIX file. Set `tapelint.path` to the absolute path of the executable if it is missing from the editor's PATH.
+
+For other clients, start `tapelint lsp` over standard input and output. Configure the editor's LSP client with the command `["tapelint", "lsp"]` and the file types you want checked. For example, in Neovim with a built-in LSP client that supports `vim.lsp.config` and `vim.lsp.enable`, add this to your configuration.
 
 ```lua
 vim.lsp.config("tapelint", {
@@ -49,6 +77,10 @@ Use `--mode all` for key order, token starvation and concurrent load. Run `--mod
 ## MCP
 
 Run `tapelint mcp` over stdio for `tapelint_check` and `tapelint_probe`. Use a trusted client with access only to the files it needs. The default authenticated endpoint is OpenRouter. To use another endpoint, set `TAPELINT_MCP_BASE_URL` and set `TAPELINT_MCP_API_KEY_ENV` to the name of its key variable. Other endpoints can receive built-in probes without credentials. Only the configured endpoint can receive a custom schema.
+
+## Building packages
+
+See the [build and test guide](docs/build.md) for Cargo, Python, npm, Homebrew and VSIX packages.
 
 ## License
 

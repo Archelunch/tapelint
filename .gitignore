@@ -9,3 +9,7 @@ dist/
 *.whl
 .venv/
 __pycache__/
+/bindings/cargo/Cargo.lock
+/bindings/cargo/target/
+
+/bindings/vscode/*.vsix

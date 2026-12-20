@@ -1,6 +1,8 @@
-# tapelint (Python binary distribution)
+# Tapelint for Python
 
-This package distributes the native `tapelint` Rust binary as a Python wheel via `maturin` (`bindings = "bin"`), with zero Python runtime dependencies.
+The same LLM can return JSON fields in different orders on different providers. Tapelint checks dependencies in Pydantic models, dataclasses, TypedDicts and DSPy signatures without importing your application. Use [endpoint probes](https://github.com/Archelunch/tapelint#endpoint-probes) to compare providers.
+
+The wheel installs a command-line tool. Run `tapelint check path/to/schemas.py` to see the rule and source line for each finding.
 
 ## Build wheel from source
 
