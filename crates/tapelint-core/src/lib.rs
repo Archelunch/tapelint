@@ -10,7 +10,7 @@ pub mod rules;
 pub use budget::{BudgetAdvice, BudgetError, BudgetTarget, compute_reserve_budget};
 pub use config::{BudgetConfig, CausalPairConfig, ConfigError, RuleOverride, TapelintConfig};
 pub use fixer::{FixError, FixResult, fix_json_schema_order};
-pub use format::{format_json, format_sarif, format_text};
+pub use format::{format_json, format_json_with_status, format_sarif, format_text};
 pub use model::{
     FieldRole, LintIssue, LintReport, LintSeverity, SchemaDocument, SchemaField, SourceSpan,
     infer_role, norm_key, tokenize_identifier,

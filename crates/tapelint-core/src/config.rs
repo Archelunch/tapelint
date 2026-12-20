@@ -108,6 +108,10 @@ impl TapelintConfig {
 
     /// Walk upward from `start_dir` looking for `tapelint.toml`.
     pub fn discover(start_dir: &Path) -> Result<Option<(PathBuf, Self)>, ConfigError> {
+        let start_dir = std::path::absolute(start_dir).map_err(|source| ConfigError::Io {
+            path: start_dir.into(),
+            source,
+        })?;
         let mut current = if start_dir.is_file() {
             start_dir.parent().map(Path::to_path_buf)
         } else {

@@ -72,13 +72,18 @@ pub fn format_text(reports: &[LintReport], use_color: bool) -> String {
 
 /// Format lint reports as machine-readable JSON.
 pub fn format_json(reports: &[LintReport]) -> String {
+    format_json_with_status(reports, reports.iter().all(|r| r.passed(false)))
+}
+
+/// Include strict-mode, parse and edit failures in the command status.
+pub fn format_json_with_status(reports: &[LintReport], passed: bool) -> String {
     let total_errors: usize = reports.iter().map(LintReport::error_count).sum();
     let total_warnings: usize = reports.iter().map(LintReport::warning_count).sum();
     let total_infos: usize = reports.iter().map(LintReport::info_count).sum();
     let payload = json!({
         "tool": "tapelint",
         "version": env!("CARGO_PKG_VERSION"),
-        "passed": total_errors == 0,
+        "passed": passed,
         "summary": {
             "schemas": reports.len(),
             "errors": total_errors,

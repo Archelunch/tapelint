@@ -717,8 +717,10 @@ fn materialize_ts_fields(
     raw_fields: &[RawTsField],
     schema_map: &HashMap<String, &RawTsSchema>,
     visiting: &mut HashSet<String>,
-    referenced_helpers: &mut HashSet<String>,
-) -> Vec<SchemaField> {
+    expansion: &mut crate::Expansion,
+    depth: usize,
+) -> Option<Vec<SchemaField>> {
+    expansion.reserve(raw_fields.len(), depth)?;
     let mut out = Vec::with_capacity(raw_fields.len());
     for (pos, rf) in raw_fields.iter().enumerate() {
         let mut constraints = rf.constraints.clone();
@@ -731,8 +733,9 @@ fn materialize_ts_fields(
                 &rf.inline_children,
                 schema_map,
                 visiting,
-                referenced_helpers,
-            );
+                expansion,
+                depth + 1,
+            )?;
             type_expr = if rf.is_array_ref {
                 "list[object]".to_string()
             } else {
@@ -741,7 +744,7 @@ fn materialize_ts_fields(
         } else if let Some(ref_name) = &rf.referenced_type
             && let Some(target_schema) = schema_map.get(ref_name)
         {
-            referenced_helpers.insert(ref_name.clone());
+            expansion.helpers.insert(ref_name.clone());
             if visiting.contains(ref_name) {
                 constraints.insert("x-recursive".to_string(), Value::Bool(true));
             } else {
@@ -750,8 +753,9 @@ fn materialize_ts_fields(
                     &target_schema.fields,
                     schema_map,
                     visiting,
-                    referenced_helpers,
-                );
+                    expansion,
+                    depth + 1,
+                )?;
                 visiting.remove(ref_name);
                 nested_is_array = rf.is_array_ref;
                 type_expr = if rf.is_array_ref {
@@ -775,10 +779,10 @@ fn materialize_ts_fields(
             span: Some(rf.span.clone()),
         });
     }
-    out
+    Some(out)
 }
 
-/// Parse TypeScript / JavaScript source code (ZERO execution!) via `oxc_parser`, extracting:
+/// Parse TypeScript / JavaScript source code statically via `oxc_parser`, extracting:
 /// - Zod `z.object({ ... })` schemas (including nested variable refs and `.describe`/`.max`)
 /// - `@ax-llm/ax` signatures (`ax('...')`, `s('...')`, `new AxGen('...')`)
 /// - TypeScript `interface` and `type X = { ... }` object schemas
@@ -791,7 +795,7 @@ pub fn parse_typescript_str(
     let source_type = SourceType::from_path(source_name).unwrap_or_else(|_| SourceType::ts());
     let allocator = Allocator::default();
     let ret = Parser::new(&allocator, src, source_type).parse();
-    if ret.panicked || (!ret.errors.is_empty() && ret.program.body.is_empty()) {
+    if ret.panicked || !ret.errors.is_empty() {
         let msg = ret
             .errors
             .first()
@@ -812,46 +816,32 @@ pub fn parse_typescript_str(
     let schema_map: HashMap<String, &RawTsSchema> =
         raw_schemas.iter().map(|s| (s.name.clone(), s)).collect();
 
-    let mut referenced_helpers = HashSet::new();
+    let mut expansion = crate::Expansion::new();
     let mut materialized = Vec::new();
     for s in &raw_schemas {
         let mut visiting = HashSet::new();
         visiting.insert(s.name.clone());
-        let fields = materialize_ts_fields(
-            &s.fields,
-            &schema_map,
-            &mut visiting,
-            &mut referenced_helpers,
-        );
+        let fields =
+            materialize_ts_fields(&s.fields, &schema_map, &mut visiting, &mut expansion, 0)
+                .ok_or_else(|| ParseError::TypeScript {
+                    file: source_name.into(),
+                    message: "schema expansion limit reached".into(),
+                })?;
         let instructions = if !extra_instructions.is_empty() {
             extra_instructions.to_string()
         } else {
             s.instructions.clone()
         };
-        materialized.push((
-            s.name.clone(),
-            SchemaDocument {
-                name: s.name.clone(),
-                fields,
-                instructions,
-                file: file.map(ToString::to_string),
-                span: Some(s.span.clone()),
-                raw_json_schema: None,
-            },
-        ));
+        materialized.push(SchemaDocument {
+            name: s.name.clone(),
+            fields,
+            instructions,
+            file: file.map(ToString::to_string),
+            span: Some(s.span.clone()),
+            raw_json_schema: None,
+        });
     }
-
-    let root_docs: Vec<SchemaDocument> = materialized
-        .iter()
-        .filter(|(name, _)| !referenced_helpers.contains(name))
-        .map(|(_, doc)| doc.clone())
-        .collect();
-
-    if root_docs.is_empty() {
-        Ok(materialized.into_iter().map(|(_, d)| d).collect())
-    } else {
-        Ok(root_docs)
-    }
+    Ok(expansion.roots(materialized))
 }
 
 fn fix_ax_literal(expr: &Expression<'_>, editor: &mut crate::fix::Editor<'_>) {

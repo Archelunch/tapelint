@@ -410,8 +410,10 @@ fn materialize_fields(
     raw_fields: &[RawPyField],
     class_map: &HashMap<String, &RawPyClass>,
     visiting: &mut HashSet<String>,
-    referenced_helpers: &mut HashSet<String>,
-) -> Vec<SchemaField> {
+    expansion: &mut crate::Expansion,
+    depth: usize,
+) -> Option<Vec<SchemaField>> {
+    expansion.reserve(raw_fields.len(), depth)?;
     let mut out = Vec::with_capacity(raw_fields.len());
     for (pos, rf) in raw_fields.iter().enumerate() {
         let mut constraints = rf.constraints.clone();
@@ -422,13 +424,18 @@ fn materialize_fields(
         if let Some(ref_name) = &rf.referenced_type
             && let Some(target_cls) = class_map.get(ref_name)
         {
-            referenced_helpers.insert(ref_name.clone());
+            expansion.helpers.insert(ref_name.clone());
             if visiting.contains(ref_name) {
                 constraints.insert("x-recursive".to_string(), Value::Bool(true));
             } else {
                 visiting.insert(ref_name.clone());
-                children =
-                    materialize_fields(&target_cls.fields, class_map, visiting, referenced_helpers);
+                children = materialize_fields(
+                    &target_cls.fields,
+                    class_map,
+                    visiting,
+                    expansion,
+                    depth + 1,
+                )?;
                 visiting.remove(ref_name);
                 nested_is_array = rf.is_array_ref;
                 type_expr = if rf.is_array_ref {
@@ -455,7 +462,7 @@ fn materialize_fields(
             span: Some(rf.span.clone()),
         });
     }
-    out
+    Some(out)
 }
 
 fn collect_classes_from_stmts(
@@ -476,7 +483,7 @@ fn collect_classes_from_stmts(
     }
 }
 
-/// Parse Python source code (ZERO execution!) for Pydantic BaseModel, dataclass, TypedDict,
+/// Parse Python source code statically for Pydantic BaseModel, dataclass, TypedDict,
 /// and DSPy Signature definitions in exact field declaration order.
 pub fn parse_python_str(
     src: &str,
@@ -507,8 +514,8 @@ pub fn parse_python_str(
         raw_classes.iter().map(|c| (c.name.clone(), c)).collect();
 
     // First materialize all classes and track which helper models are embedded as nested children.
-    let mut referenced_helpers = HashSet::new();
-    let mut materialized: Vec<(String, SchemaDocument)> = Vec::new();
+    let mut expansion = crate::Expansion::new();
+    let mut materialized = Vec::new();
 
     for cls in &raw_classes {
         if cls.fields.is_empty() {
@@ -516,43 +523,26 @@ pub fn parse_python_str(
         }
         let mut visiting = HashSet::new();
         visiting.insert(cls.name.clone());
-        let fields = materialize_fields(
-            &cls.fields,
-            &class_map,
-            &mut visiting,
-            &mut referenced_helpers,
-        );
+        let fields = materialize_fields(&cls.fields, &class_map, &mut visiting, &mut expansion, 0)
+            .ok_or_else(|| ParseError::Python {
+                file: source_name.into(),
+                message: "schema expansion limit reached".into(),
+            })?;
         let instructions = if !extra_instructions.is_empty() {
             extra_instructions.to_string()
         } else {
             cls.docstring.clone()
         };
-        materialized.push((
-            cls.name.clone(),
-            SchemaDocument {
-                name: cls.name.clone(),
-                fields,
-                instructions,
-                file: file.map(ToString::to_string),
-                span: Some(cls.span.clone()),
-                raw_json_schema: None,
-            },
-        ));
+        materialized.push(SchemaDocument {
+            name: cls.name.clone(),
+            fields,
+            instructions,
+            file: file.map(ToString::to_string),
+            span: Some(cls.span.clone()),
+            raw_json_schema: None,
+        });
     }
-
-    // Drop helper classes that are already embedded inside an outer schema in the same file
-    // so we don't double-report nested issues (unless every class is mutually recursive).
-    let root_docs: Vec<SchemaDocument> = materialized
-        .iter()
-        .filter(|(name, _)| !referenced_helpers.contains(name))
-        .map(|(_, doc)| doc.clone())
-        .collect();
-
-    if root_docs.is_empty() {
-        Ok(materialized.into_iter().map(|(_, d)| d).collect())
-    } else {
-        Ok(root_docs)
-    }
+    Ok(expansion.roots(materialized))
 }
 
 // A class body runs in declaration order. Only move simple fields and literal

@@ -76,6 +76,15 @@ pub(crate) fn chat_completions_url(config: &ProbeConfig) -> Result<String, Probe
             parsed.scheme()
         )));
     }
+    if !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(ProbeError::InvalidConfig(
+            "base_url must not include credentials, query or fragment".into(),
+        ));
+    }
     Ok(endpoint)
 }
 
@@ -139,15 +148,15 @@ pub(crate) async fn post_chat_completion(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
 
-    let raw_body = response
-        .text()
-        .await
-        .map_err(|e| format!("failed reading response body: {}", e.without_url()))?;
-
     if !status.is_success() {
         // Gateways can echo credentials or request content in error bodies.
         return Err(format!("HTTP {}", status.as_u16()));
     }
+
+    let raw_body = response
+        .text()
+        .await
+        .map_err(|e| format!("failed reading response body: {}", e.without_url()))?;
 
     let data: serde_json::Value = serde_json::from_str(&raw_body)
         .map_err(|e| format!("invalid JSON envelope from endpoint: {e}"))?;

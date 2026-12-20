@@ -48,7 +48,7 @@ pub struct ProbeConfig {
 impl std::fmt::Debug for ProbeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProbeConfig")
-            .field("base_url", &self.base_url)
+            .field("base_url", &"[REDACTED]")
             .field("model", &self.model)
             .field("api_key", &"[REDACTED]")
             .field("reps", &self.reps)

@@ -1,11 +1,12 @@
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::config::TapelintConfig;
 use crate::model::norm_key;
-use crate::rules::collect_causal_pairs;
+use crate::rules::{CausalPair, collect_causal_pairs};
 
 #[derive(Debug, Error)]
 pub enum FixError {
@@ -23,7 +24,7 @@ pub struct FixResult {
 }
 
 /// Assign causal bucket rank so inputs/operands precede intermediate deltas and outputs/verdicts.
-fn causal_bucket(key: &str, pairs: &[(HashSet<String>, HashSet<String>)]) -> u8 {
+fn causal_bucket(key: &str, pairs: &[CausalPair]) -> u8 {
     let norm = norm_key(key);
     if matches!(
         norm.as_str(),
@@ -76,7 +77,7 @@ fn causal_bucket(key: &str, pairs: &[(HashSet<String>, HashSet<String>)]) -> u8 
 /// Shared by JSON and AST editors. Only change a layout when a real edge is
 /// inverted. Buckets choose between ready fields, never override dependencies.
 pub struct CausalOrder {
-    pairs: Vec<(HashSet<String>, HashSet<String>)>,
+    pairs: Cow<'static, [CausalPair]>,
 }
 
 impl CausalOrder {
@@ -95,7 +96,7 @@ impl CausalOrder {
         let mut edges = vec![Vec::new(); keys.len()];
         let mut incoming = vec![0; keys.len()];
         let mut inverted = false;
-        for (inputs, outputs) in &self.pairs {
+        for (inputs, outputs) in self.pairs.iter() {
             for (i, name) in names
                 .iter()
                 .enumerate()
@@ -171,10 +172,15 @@ fn reorder_object_node(
             if let Some(req_val) = obj.get_mut("required")
                 && let Some(req_arr) = req_val.as_array_mut()
             {
-                req_arr.sort_by_key(|v| {
-                    new_keys
-                        .iter()
-                        .position(|k| Some(k.as_str()) == v.as_str())
+                let ranks: HashMap<_, _> = new_keys
+                    .iter()
+                    .enumerate()
+                    .map(|(i, k)| (k.as_str(), i))
+                    .collect();
+                req_arr.sort_by_cached_key(|v| {
+                    v.as_str()
+                        .and_then(|k| ranks.get(k))
+                        .copied()
                         .unwrap_or(usize::MAX)
                 });
             }

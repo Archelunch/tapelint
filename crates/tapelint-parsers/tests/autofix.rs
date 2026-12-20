@@ -240,3 +240,20 @@ fn json_fix_refuses_to_erase_duplicate_keys_even_with_unicode_escapes() {
         r#"{"properties":{"after":{},"before":{}},"title":"original","titl\u0065":"replacement"}"#;
     assert!(fix_source(Path::new("dup.json"), raw, &TapelintConfig::default()).is_err());
 }
+
+#[test]
+fn shared_schema_graphs_have_a_bounded_expansion() {
+    let mut python = "class S0(BaseModel):\n    value: int\n".to_owned();
+    let mut ts = "interface S0 { value: number }\n".to_owned();
+    for i in 1..24 {
+        let prev = i - 1;
+        python.push_str(&format!(
+            "class S{i}(BaseModel):\n    a: S{prev}\n    b: S{prev}\n"
+        ));
+        ts.push_str(&format!("interface S{i} {{ a: S{prev}; b: S{prev} }}\n"));
+    }
+    for (path, src) in [("schema.py", python), ("schema.ts", ts)] {
+        let error = parse_source(Path::new(path), &src, "").unwrap_err();
+        assert!(error.to_string().contains("expansion limit"));
+    }
+}

@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -604,67 +605,57 @@ fn iter_nested_objects<'a>(
     out
 }
 
-pub(crate) fn collect_causal_pairs(
-    config: &TapelintConfig,
-) -> Vec<(HashSet<String>, HashSet<String>)> {
-    let mut pairs: Vec<(HashSet<String>, HashSet<String>)> = BUILTIN_CAUSAL_PAIRS
-        .iter()
-        .map(|(ins, outs)| {
-            (
-                ins.iter().map(|s| (*s).to_string()).collect(),
-                outs.iter().map(|s| (*s).to_string()).collect(),
-            )
-        })
-        .collect();
+pub(crate) type CausalPair = (HashSet<String>, HashSet<String>);
+
+pub(crate) fn collect_causal_pairs(config: &TapelintConfig) -> Cow<'static, [CausalPair]> {
+    static DEFAULTS: LazyLock<Vec<CausalPair>> = LazyLock::new(|| {
+        BUILTIN_CAUSAL_PAIRS
+            .iter()
+            .map(|(ins, outs)| {
+                (
+                    ins.iter().map(|s| (*s).to_owned()).collect(),
+                    outs.iter().map(|s| (*s).to_owned()).collect(),
+                )
+            })
+            .collect()
+    });
+    let mut pairs = Cow::Borrowed(DEFAULTS.as_slice());
     for custom in &config.causal_pairs {
         let ins: HashSet<String> = custom.inputs.iter().map(|s| norm_key(s)).collect();
         let outs: HashSet<String> = custom.outputs.iter().map(|s| norm_key(s)).collect();
         if !ins.is_empty() && !outs.is_empty() {
-            pairs.push((ins, outs));
+            pairs.to_mut().push((ins, outs));
         }
     }
     pairs
 }
 
-/// Return `(output_field_name, input_field_name, output_span)` triples where output precedes input.
-pub(crate) fn find_causal_inversions(
-    fields: &[SchemaField],
-    pairs: &[(HashSet<String>, HashSet<String>)],
-) -> Vec<(String, String, Option<SourceSpan>)> {
-    let mut positions: HashMap<String, (usize, &SchemaField)> = HashMap::new();
-    for (idx, f) in fields.iter().enumerate() {
-        positions.insert(norm_key(&f.name), (idx, f));
-    }
-
-    let mut inversions = Vec::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    for (in_keys, out_keys) in pairs {
-        let present_in: Vec<(usize, &SchemaField)> = in_keys
-            .iter()
-            .filter_map(|k| positions.get(k).copied())
-            .collect();
-        let present_out: Vec<(usize, &SchemaField)> = out_keys
-            .iter()
-            .filter_map(|k| positions.get(k).copied())
-            .collect();
-        for &(out_pos, out_field) in &present_out {
-            for &(in_pos, in_field) in &present_in {
-                if out_pos < in_pos {
-                    let key = (out_field.name.clone(), in_field.name.clone());
-                    if seen.insert(key.clone()) {
-                        inversions.push((key.0, key.1, out_field.span.clone()));
-                    }
-                }
+// Report one inversion per object, in rule priority and then declaration order.
+fn first_inversion<'a>(
+    fields: &'a [SchemaField],
+    pairs: &[CausalPair],
+) -> Option<(&'a str, &'a str, Option<&'a SourceSpan>)> {
+    let names: Vec<_> = fields.iter().map(|f| norm_key(&f.name)).collect();
+    for (inputs, outputs) in pairs {
+        let mut output: Option<&SchemaField> = None;
+        for (field, name) in fields.iter().zip(&names) {
+            if let Some(out) = output
+                && inputs.contains(name)
+            {
+                return Some((&out.name, &field.name, out.span.as_ref()));
+            }
+            if output.is_none() && outputs.contains(name) {
+                output = Some(field);
             }
         }
     }
-    inversions
+    None
 }
 
 pub(crate) fn is_computation_or_decision_object(
     parent_field: Option<&SchemaField>,
     fields: &[SchemaField],
-    pairs: &[(HashSet<String>, HashSet<String>)],
+    pairs: &[CausalPair],
 ) -> bool {
     if let Some(pf) = parent_field
         && pf.role == FieldRole::Auxiliary
@@ -699,14 +690,11 @@ pub(crate) fn is_computation_or_decision_object(
 }
 
 pub(crate) fn is_strictly_alphabetical(fields: &[SchemaField]) -> bool {
-    if fields.len() < 2 {
-        return false;
-    }
-    let names: Vec<String> = fields.iter().map(|f| f.name.to_ascii_lowercase()).collect();
-    let mut sorted = names.clone();
-    sorted.sort();
-    let unique: HashSet<&String> = names.iter().collect();
-    names == sorted && unique.len() == names.len()
+    fields.len() >= 2
+        && fields
+            .iter()
+            .map(|f| f.name.to_ascii_lowercase())
+            .is_sorted_by(|a, b| a < b)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -761,7 +749,8 @@ fn check_tl004_order_hazard(doc: &SchemaDocument) -> Vec<LintIssue> {
                     "Auxiliary reasoning field '{}' is declared after target field '{}'.",
                     f.name, target.name
                 ),
-                "Move the supporting fields before the answer and test the result on your model.".to_string(),
+                "Move the supporting fields before the answer and test the result on your model."
+                    .to_string(),
                 1.0,
             ));
         }
@@ -771,13 +760,14 @@ fn check_tl004_order_hazard(doc: &SchemaDocument) -> Vec<LintIssue> {
 
 fn check_tl001_tl002_tl003_causal_order(
     doc: &SchemaDocument,
-    pairs: &[(HashSet<String>, HashSet<String>)],
+    pairs: &[CausalPair],
 ) -> Vec<LintIssue> {
     let mut issues = Vec::new();
 
     // 1. Top-level alphabetical-order smell on multi-field computation/decision schemas
-    let top_inversions = find_causal_inversions(&doc.fields, pairs);
-    if is_strictly_alphabetical(&doc.fields) && !top_inversions.is_empty() {
+    if is_strictly_alphabetical(&doc.fields)
+        && let Some((out_k, in_k, span)) = first_inversion(&doc.fields, pairs)
+    {
         let is_simple_two_field_answer_reasoning = doc.fields.len() == 2
             && norm_key(&doc.fields[0].name) == "answer"
             && !doc.fields[1].type_expr.starts_with("list")
@@ -786,11 +776,10 @@ fn check_tl001_tl002_tl003_causal_order(
                 "reasoning" | "reason" | "rationale" | "explanation"
             );
         if !is_simple_two_field_answer_reasoning {
-            let (out_k, in_k, span) = &top_inversions[0];
             let names: Vec<&str> = doc.fields.iter().map(|f| f.name.as_str()).collect();
             issues.push(make_issue(
                 doc,
-                span.as_ref(),
+                span,
                 "TL001",
                 "L1_ALPHABETICAL_ORDER",
                 LintSeverity::Error,
@@ -813,7 +802,7 @@ fn check_tl001_tl002_tl003_causal_order(
             continue;
         }
 
-        let inversions = find_causal_inversions(children, pairs);
+        let inversion = first_inversion(children, pairs);
         let mut posthoc_justifications: Vec<(&SchemaField, Vec<String>)> = Vec::new();
         let mut seen_computed: Vec<String> = Vec::new();
         for child in children {
@@ -827,13 +816,13 @@ fn check_tl001_tl002_tl003_causal_order(
         }
 
         let is_alpha = is_strictly_alphabetical(children);
-        let has_causal_inversion = !inversions.is_empty() || !posthoc_justifications.is_empty();
+        let has_causal_inversion = inversion.is_some() || !posthoc_justifications.is_empty();
 
-        if is_alpha && has_causal_inversion && (children.len() >= 3 || !inversions.is_empty()) {
-            let (detail, span) = if let Some((out_k, in_k, sp)) = inversions.first() {
+        if is_alpha && has_causal_inversion && (children.len() >= 3 || inversion.is_some()) {
+            let (detail, span) = if let Some((out_k, in_k, sp)) = inversion {
                 (
                     format!("output '{out_k}' precedes input/step key '{in_k}'"),
-                    sp.as_ref().or(parent_field.span.as_ref()),
+                    sp.or(parent_field.span.as_ref()),
                 )
             } else {
                 let (j_field, comp) = &posthoc_justifications[0];
@@ -859,10 +848,10 @@ fn check_tl001_tl002_tl003_causal_order(
                 "Declare the inputs and operation before their result.".to_string(),
                 2.0,
             ));
-        } else if let Some((out_k, in_k, span)) = inversions.first() {
+        } else if let Some((out_k, in_k, span)) = inversion {
             issues.push(make_issue(
                 doc,
-                span.as_ref().or(parent_field.span.as_ref()),
+                span.or(parent_field.span.as_ref()),
                 "TL002",
                 "L1_NESTED_CAUSAL_ORDER",
                 LintSeverity::Error,
@@ -1188,8 +1177,9 @@ fn walk_json_depth_and_hazards(
     seen_refs: &HashSet<String>,
     root: &serde_json::Value,
     remaining: &mut usize,
+    levels: usize,
 ) -> (usize, Vec<String>) {
-    if *remaining == 0 || depth + seen_refs.len() >= 64 {
+    if *remaining == 0 || levels == 0 {
         return (depth, vec!["schema expansion limit reached".into()]);
     }
     *remaining -= 1;
@@ -1233,7 +1223,7 @@ fn walk_json_depth_and_hazards(
             let mut next_seen = seen_refs.clone();
             next_seen.insert(ref_str.to_string());
             let (sub_d, mut sub_h) =
-                walk_json_depth_and_hazards(target, depth, &next_seen, root, remaining);
+                walk_json_depth_and_hazards(target, depth, &next_seen, root, remaining, levels - 1);
             hazards.append(&mut sub_h);
             return (max_d.max(sub_d), hazards);
         }
@@ -1241,8 +1231,14 @@ fn walk_json_depth_and_hazards(
 
     if let Some(props) = obj.get("properties").and_then(|v| v.as_object()) {
         for child in props.values() {
-            let (sub_d, mut sub_h) =
-                walk_json_depth_and_hazards(child, depth + 1, seen_refs, root, remaining);
+            let (sub_d, mut sub_h) = walk_json_depth_and_hazards(
+                child,
+                depth + 1,
+                seen_refs,
+                root,
+                remaining,
+                levels - 1,
+            );
             max_d = max_d.max(sub_d);
             hazards.append(&mut sub_h);
         }
@@ -1252,7 +1248,7 @@ fn walk_json_depth_and_hazards(
         && items.is_object()
     {
         let (sub_d, mut sub_h) =
-            walk_json_depth_and_hazards(items, depth + 1, seen_refs, root, remaining);
+            walk_json_depth_and_hazards(items, depth + 1, seen_refs, root, remaining, levels - 1);
         max_d = max_d.max(sub_d);
         hazards.append(&mut sub_h);
     }
@@ -1260,8 +1256,14 @@ fn walk_json_depth_and_hazards(
     for key in ["anyOf", "oneOf", "allOf"] {
         if let Some(branches) = obj.get(key).and_then(|v| v.as_array()) {
             for branch in branches {
-                let (sub_d, mut sub_h) =
-                    walk_json_depth_and_hazards(branch, depth, seen_refs, root, remaining);
+                let (sub_d, mut sub_h) = walk_json_depth_and_hazards(
+                    branch,
+                    depth,
+                    seen_refs,
+                    root,
+                    remaining,
+                    levels - 1,
+                );
                 max_d = max_d.max(sub_d);
                 hazards.append(&mut sub_h);
             }
@@ -1289,7 +1291,7 @@ fn tree_field_depth(fields: &[SchemaField], current_depth: usize) -> usize {
 
 fn check_tl010_decoder_hazards(doc: &SchemaDocument) -> Vec<LintIssue> {
     let (max_depth, raw_hazards) = if let Some(raw) = doc.raw_json_schema.as_ref() {
-        walk_json_depth_and_hazards(raw, 0, &HashSet::new(), raw, &mut 100_000)
+        walk_json_depth_and_hazards(raw, 0, &HashSet::new(), raw, &mut 100_000, 64)
     } else {
         // Compute depth + union hazards from AST-extracted fields for Python/TS schemas.
         let mut hazards = Vec::new();

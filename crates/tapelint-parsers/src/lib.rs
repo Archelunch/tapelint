@@ -7,6 +7,7 @@ pub mod python;
 pub mod span;
 pub mod typescript;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use tapelint_core::SchemaDocument;
@@ -15,6 +16,36 @@ use thiserror::Error;
 pub use json_schema::parse_json_schema_str;
 pub use python::parse_python_str;
 pub use typescript::parse_typescript_str;
+
+// A short chain of types with two references per level can expand exponentially.
+struct Expansion {
+    remaining: usize,
+    helpers: HashSet<String>,
+}
+
+impl Expansion {
+    fn new() -> Self {
+        Self {
+            remaining: 50_000,
+            helpers: HashSet::new(),
+        }
+    }
+
+    fn reserve(&mut self, count: usize, depth: usize) -> Option<()> {
+        if depth >= 64 {
+            return None;
+        }
+        self.remaining = self.remaining.checked_sub(count)?;
+        Some(())
+    }
+
+    fn roots(self, mut docs: Vec<SchemaDocument>) -> Vec<SchemaDocument> {
+        if docs.iter().any(|doc| !self.helpers.contains(&doc.name)) {
+            docs.retain(|doc| !self.helpers.contains(&doc.name));
+        }
+        docs
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum ParseError {
