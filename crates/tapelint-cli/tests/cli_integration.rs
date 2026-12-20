@@ -340,3 +340,82 @@ fn check_fix_round_trips_all_source_fixtures_and_leaves_dtos_alone() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn probe_cli_emits_scorecards_and_keeps_unhealthy_exit_status() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for mut socket in listener.incoming().flatten().take(6) {
+            let mut reader = BufReader::new(&socket);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(len) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = len.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let reply = serde_json::json!({
+                "provider":"Mock|Provider",
+                "choices":[{"finish_reason":"stop","message":{"content":"{}"}}]
+            })
+            .to_string();
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+        }
+    });
+    let run = |format: &str| {
+        let result = Command::new(bin())
+            .args([
+                "probe",
+                "--mode",
+                "prefix-proof",
+                "--base-url",
+                &url,
+                "--model",
+                "mock",
+                "--api-key-env",
+                "TAPELINT_TEST_ONLY",
+                "--reps",
+                "1",
+                "--timeout",
+                "3",
+                "--emit-scorecard",
+                format,
+            ])
+            .env_remove("TAPELINT_TEST_ONLY")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(
+            result.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        String::from_utf8(result.stdout).unwrap()
+    };
+    let card: serde_json::Value = serde_json::from_str(&run("json")).unwrap();
+    assert_eq!(card["healthy"], false);
+    assert_eq!(card["route_status"], "consistent");
+    assert_eq!(card["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(card["rows"][0]["usage_reported"], 0);
+    assert!(card["rows"][0]["max_completion_tokens"].is_null());
+    let markdown = run("markdown");
+    assert!(markdown.contains("Mock&#124;Provider"));
+    assert!(markdown.contains("alpha_prefix"));
+    assert!(markdown.contains("| 0/1 | — | — |"));
+    server.join().unwrap();
+}

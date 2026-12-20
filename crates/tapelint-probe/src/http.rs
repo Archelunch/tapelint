@@ -56,6 +56,17 @@ pub(crate) fn chat_completions_url(config: &ProbeConfig) -> Result<String, Probe
     if config.reps == 0 {
         return Err(ProbeError::InvalidConfig("reps must be >= 1".to_string()));
     }
+    if config.max_tokens == 0
+        || config.extra_body.as_ref().is_some_and(|body| {
+            body.contains_key("max_tokens")
+                || body.contains_key("max_completion_tokens")
+                || body.contains_key("model")
+        })
+    {
+        return Err(ProbeError::InvalidConfig(
+            "use the model and positive max_tokens options instead of overriding them in extra_body".into(),
+        ));
+    }
     let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
     let parsed = Url::parse(&endpoint)
         .map_err(|e| ProbeError::InvalidConfig(format!("invalid base_url: {e}")))?;
@@ -134,8 +145,8 @@ pub(crate) async fn post_chat_completion(
         .map_err(|e| format!("failed reading response body: {}", e.without_url()))?;
 
     if !status.is_success() {
-        let preview: String = raw_body.chars().take(240).collect();
-        return Err(format!("HTTP {}: {}", status.as_u16(), preview));
+        // Gateways can echo credentials or request content in error bodies.
+        return Err(format!("HTTP {}", status.as_u16()));
     }
 
     let data: serde_json::Value = serde_json::from_str(&raw_body)
@@ -188,4 +199,11 @@ pub(crate) async fn post_chat_completion(
 /// Round a rate to 4 decimal places for clean JSON reports.
 pub(crate) fn round4(val: f64) -> f64 {
     (val * 10_000.0).round() / 10_000.0
+}
+
+/// Compare reported usage to the actual requested cap. Missing usage is unknown.
+pub(crate) fn overshoot(tokens: Option<u64>, cap: u32) -> Option<String> {
+    tokens
+        .filter(|&n| n > u64::from(cap))
+        .map(|n| format!("completion_tokens ({n}) exceeded requested max_tokens ({cap})"))
 }

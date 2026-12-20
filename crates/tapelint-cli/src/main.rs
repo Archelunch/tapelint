@@ -1,4 +1,6 @@
 mod mcp;
+mod scorecard;
+use scorecard::{CardFormat, Report};
 
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,7 @@ use tapelint_core::{
 use tapelint_parsers::{SourceKind, fix_source, parse_file};
 use tapelint_probe::{
     KeyOrderProbeReport, LoadProbeReport, ProbeConfig, StarvationProbeReport, run_all_probes,
-    run_key_order_probe, run_load_probe, run_starvation_probe,
+    run_key_order_probe, run_load_probe, run_prefix_probe, run_starvation_probe,
 };
 
 #[derive(Debug, Parser)]
@@ -45,6 +47,8 @@ enum SimpleFormat {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ProbeMode {
     KeyOrder,
+    /// Compare three matched ledger schemas (3 requests per repetition, excluded from all).
+    PrefixProof,
     Starvation,
     Load,
     All,
@@ -93,7 +97,7 @@ enum Commands {
         #[arg(long, default_value = "OPENROUTER_API_KEY")]
         api_key_env: String,
 
-        /// Probe suite to run: key-order, starvation, load, or all.
+        /// Probe suite to run. The prefix experiment is opt-in.
         #[arg(long, value_enum, default_value_t = ProbeMode::KeyOrder)]
         mode: ProbeMode,
 
@@ -124,6 +128,10 @@ enum Commands {
         /// Extra JSON object merged into request bodies (e.g. '{"provider":{"ignore":["Example"]}}').
         #[arg(long)]
         extra_body: Option<String>,
+
+        /// Print a per-provider summary to stdout in place of the detailed report.
+        #[arg(long, value_enum, conflicts_with = "format")]
+        emit_scorecard: Option<CardFormat>,
 
         /// Output format: text or json.
         #[arg(long, value_enum, default_value_t = SimpleFormat::Text)]
@@ -311,7 +319,7 @@ fn run_check(
 fn print_key_order_text(r: &KeyOrderProbeReport) {
     let status = if r.healthy { "HEALTHY" } else { "UNHEALTHY" };
     println!(
-        "key-order probe: {status} ({}/{} passed, failure_rate={:.1}%, top_reorder={:.1}%, nested_reorder={:.1}%, alpha_sort={:.1}%, placeholder={:.1}%)",
+        "key-order probe: {status} ({}/{} passed, failure_rate={:.1}%, top_reorder={:.1}%, nested_reorder={:.1}%, alpha_sort={:.1}%, placeholder={:.1}%, max_tokens_exceeded={})",
         r.passed_reps,
         r.reps,
         r.failure_rate * 100.0,
@@ -319,6 +327,7 @@ fn print_key_order_text(r: &KeyOrderProbeReport) {
         r.nested_reorder_rate * 100.0,
         r.alphabetical_sort_rate * 100.0,
         r.placeholder_rate * 100.0,
+        r.max_tokens_exceeded_count,
     );
     if !r.provider_breakdown.is_empty() {
         println!("  provider breakdown:");
@@ -365,10 +374,11 @@ fn print_starvation_text(r: &StarvationProbeReport) {
 fn print_load_text(r: &LoadProbeReport) {
     let status = if r.healthy { "HEALTHY" } else { "UNHEALTHY" };
     println!(
-        "load probe: {status} ({}/{} passed, failure_rate={:.1}%)",
+        "load probe: {status} ({}/{} passed, failure_rate={:.1}%, max_tokens_exceeded={})",
         r.passed_probes,
         r.total_probes,
         r.failure_rate * 100.0,
+        r.max_tokens_exceeded_count,
     );
     for f in r.findings.iter().filter(|f| !f.ok).take(5) {
         println!(
@@ -393,6 +403,7 @@ async fn run_probe_cmd(
     reserve_tokens: u32,
     timeout_secs: u64,
     extra_body_str: Option<String>,
+    emit_scorecard: Option<CardFormat>,
     format: SimpleFormat,
 ) -> ExitCode {
     let api_key = std::env::var(&api_key_env).unwrap_or_else(|_| "EMPTY".to_string());
@@ -445,80 +456,46 @@ async fn run_probe_cmd(
         extra_body,
     };
 
-    let healthy = match mode {
-        ProbeMode::KeyOrder => match run_key_order_probe(&cfg).await {
-            Ok(r) => {
-                match format {
-                    SimpleFormat::Text => print_key_order_text(&r),
-                    SimpleFormat::Json => {
-                        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
-                    }
-                }
-                r.healthy
-            }
-            Err(e) => {
-                eprintln!("probe error: {e}");
-                return ExitCode::from(2);
-            }
-        },
-        ProbeMode::Starvation => match run_starvation_probe(&cfg).await {
-            Ok(r) => {
-                match format {
-                    SimpleFormat::Text => print_starvation_text(&r),
-                    SimpleFormat::Json => {
-                        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
-                    }
-                }
-                r.healthy
-            }
-            Err(e) => {
-                eprintln!("probe error: {e}");
-                return ExitCode::from(2);
-            }
-        },
-        ProbeMode::Load => match run_load_probe(&cfg).await {
-            Ok(r) => {
-                match format {
-                    SimpleFormat::Text => print_load_text(&r),
-                    SimpleFormat::Json => {
-                        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
-                    }
-                }
-                r.healthy
-            }
-            Err(e) => {
-                eprintln!("probe error: {e}");
-                return ExitCode::from(2);
-            }
-        },
-        ProbeMode::All => match run_all_probes(&cfg).await {
-            Ok(r) => {
-                match format {
-                    SimpleFormat::Text => {
-                        if let Some(ko) = &r.key_order {
-                            print_key_order_text(ko);
-                        }
-                        if let Some(st) = &r.starvation {
-                            print_starvation_text(st);
-                        }
-                        if let Some(ld) = &r.load {
-                            print_load_text(ld);
-                        }
-                    }
-                    SimpleFormat::Json => {
-                        println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
-                    }
-                }
-                r.healthy
-            }
-            Err(e) => {
-                eprintln!("probe error: {e}");
-                return ExitCode::from(2);
-            }
-        },
+    let result = match mode {
+        ProbeMode::KeyOrder => run_key_order_probe(&cfg).await.map(Report::Key),
+        ProbeMode::PrefixProof => run_prefix_probe(&cfg).await.map(Report::Prefix),
+        ProbeMode::Starvation => run_starvation_probe(&cfg).await.map(Report::Starvation),
+        ProbeMode::Load => run_load_probe(&cfg).await.map(Report::Load),
+        ProbeMode::All => run_all_probes(&cfg).await.map(|r| Report::All(Box::new(r))),
     };
-
-    if healthy {
+    let report = match result {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("probe error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let card = report.scorecard(&cfg);
+    match (emit_scorecard, format) {
+        (Some(CardFormat::Json), _) => println!("{}", serde_json::to_string_pretty(&card).unwrap()),
+        (Some(CardFormat::Markdown), _) => print!("{}", card.markdown()),
+        (None, SimpleFormat::Json) => {
+            println!("{}", serde_json::to_string_pretty(&report).unwrap())
+        }
+        (None, SimpleFormat::Text) => match &report {
+            Report::Key(r) => print_key_order_text(r),
+            Report::Load(r) => print_load_text(r),
+            Report::Starvation(r) => print_starvation_text(r),
+            Report::Prefix(_) => print!("{}", card.markdown()),
+            Report::All(r) => {
+                if let Some(ko) = &r.key_order {
+                    print_key_order_text(ko);
+                }
+                if let Some(st) = &r.starvation {
+                    print_starvation_text(st);
+                }
+                if let Some(ld) = &r.load {
+                    print_load_text(ld);
+                }
+            }
+        },
+    }
+    if card.healthy {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(2)
@@ -635,6 +612,7 @@ async fn main() -> ExitCode {
             reserve,
             timeout,
             extra_body,
+            emit_scorecard,
             format,
         } => {
             run_probe_cmd(
@@ -649,6 +627,7 @@ async fn main() -> ExitCode {
                 reserve,
                 timeout,
                 extra_body,
+                emit_scorecard,
                 format,
             )
             .await

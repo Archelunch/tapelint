@@ -141,14 +141,24 @@ fn unwrap_nullable_branch(schema: &Value) -> &Value {
     schema
 }
 
-fn resolve_ref<'a>(node: &'a Value, defs: Option<&'a Map<String, Value>>) -> &'a Value {
-    if let Some(ref_str) = node.get("$ref").and_then(|v| v.as_str())
-        && let Some(ref_name) = ref_str.rsplit('/').next()
-        && let Some(target) = defs.and_then(|d| d.get(ref_name))
-    {
-        return target;
+pub(crate) fn resolve_ref<'a>(mut node: &'a Value, root: &'a Value) -> &'a Value {
+    let mut seen = HashSet::new();
+    loop {
+        node = unwrap_nullable_branch(node);
+        let Some(reference) = node.get("$ref").and_then(Value::as_str) else {
+            return node;
+        };
+        let Some(pointer) = reference.strip_prefix('#') else {
+            return node;
+        };
+        if !seen.insert(pointer) {
+            return node;
+        }
+        let Some(target) = root.pointer(pointer) else {
+            return node;
+        };
+        node = target;
     }
-    node
 }
 
 /// Extract declared top-level key order and first nested object/array-item object key order
@@ -156,7 +166,7 @@ fn resolve_ref<'a>(node: &'a Value, defs: Option<&'a Map<String, Value>>) -> &'a
 pub fn extract_schema_order_expectations(
     schema: &Value,
 ) -> Result<SchemaOrderExpectations, ProbeError> {
-    let props = schema
+    let props = resolve_ref(schema, schema)
         .get("properties")
         .and_then(|v| v.as_object())
         .filter(|m| !m.is_empty())
@@ -168,19 +178,13 @@ pub fn extract_schema_order_expectations(
         })?;
 
     let top_level_order: Vec<String> = props.keys().cloned().collect();
-    let defs = schema
-        .get("$defs")
-        .or_else(|| schema.get("definitions"))
-        .and_then(|v| v.as_object());
-
     let mut nested_field: Option<String> = None;
     let mut nested_order: Vec<String> = Vec::new();
 
     for (key, raw_prop) in props {
-        let prop = resolve_ref(unwrap_nullable_branch(raw_prop), defs);
+        let prop = resolve_ref(raw_prop, schema);
         let candidate = if prop.get("type").and_then(|t| t.as_str()) == Some("array") {
-            prop.get("items")
-                .map(|it| resolve_ref(unwrap_nullable_branch(it), defs))
+            prop.get("items").map(|it| resolve_ref(it, schema))
         } else if prop.get("type").and_then(|t| t.as_str()) == Some("object")
             || prop.get("properties").is_some()
         {
@@ -244,6 +248,7 @@ pub fn inspect_key_order_reply(
     expect_nonzero_deltas: bool,
 ) -> KeyOrderFinding {
     let empty_finding = |kinds: Vec<String>, detail: String, chars: usize| KeyOrderFinding {
+        completion_tokens: None,
         probe_id,
         ok: false,
         failure_kinds: kinds,
@@ -507,6 +512,7 @@ pub fn inspect_key_order_reply(
 
     let ok = failure_kinds.is_empty();
     KeyOrderFinding {
+        completion_tokens: None,
         probe_id,
         ok,
         failure_kinds,
@@ -637,17 +643,31 @@ pub async fn run_key_order_probe(config: &ProbeConfig) -> Result<KeyOrderProbeRe
 
             let body = Value::Object(body_map);
             match post_chat_completion(&client, &endpoint, &body).await {
-                Ok(resp) => inspect_key_order_reply(
-                    probe_id,
-                    resp.content.as_deref(),
-                    resp.finish_reason,
-                    resp.provider,
-                    &expectations.top_level_order,
-                    expectations.nested_field.as_deref(),
-                    &expectations.nested_order,
-                    !use_custom_schema,
-                ),
+                Ok(resp) => {
+                    let mut finding = inspect_key_order_reply(
+                        probe_id,
+                        resp.content.as_deref(),
+                        resp.finish_reason,
+                        resp.provider,
+                        &expectations.top_level_order,
+                        expectations.nested_field.as_deref(),
+                        &expectations.nested_order,
+                        !use_custom_schema,
+                    );
+                    finding.completion_tokens = resp.completion_tokens;
+                    if let Some(message) = crate::http::overshoot(resp.completion_tokens, max_tokens) {
+                        finding.detail = if finding.ok {
+                            message
+                        } else {
+                            format!("{}; {message}", finding.detail)
+                        };
+                        finding.ok = false;
+                        finding.failure_kinds.push("max_tokens_exceeded".into());
+                    }
+                    finding
+                }
                 Err(err_msg) => KeyOrderFinding {
+                    completion_tokens: None,
                     probe_id,
                     ok: false,
                     failure_kinds: vec!["transport_error".to_string()],
@@ -716,6 +736,10 @@ pub async fn run_key_order_probe(config: &ProbeConfig) -> Result<KeyOrderProbeRe
 
     let denom = reps.max(1) as f64;
     Ok(KeyOrderProbeReport {
+        max_tokens_exceeded_count: findings
+            .iter()
+            .filter(|f| f.failure_kinds.iter().any(|k| k == "max_tokens_exceeded"))
+            .count(),
         healthy: passed_reps == reps,
         reps,
         passed_reps,

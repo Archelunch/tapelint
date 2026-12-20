@@ -678,3 +678,182 @@ async fn live_mock_custom_schema_probe_verifies_wire_order() {
             .contains(&"top_level_key_reordered".to_string())
     );
 }
+
+fn ledger_reply(req: &Value) -> Value {
+    let schema = &req["response_format"]["json_schema"]["schema"];
+    let top = schema["required"].as_array().unwrap();
+    let steps = top[0].as_str().unwrap();
+    let answer = top[1].as_str().unwrap();
+    let nested = &schema["properties"][steps]["items"];
+    let keys: Vec<_> = nested["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    assert!(
+        schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .eq([steps, answer])
+    );
+    assert!(
+        nested["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .eq(keys.iter().copied())
+    );
+    let rows: Vec<_> = [(160,22,182),(182,-25,157),(157,46,203),(203,-36,167)].iter().map(|(before,delta,after)| {
+        json!({(keys[0]):"rule",(keys[1]):before,(keys[2]):delta,(keys[3]):after})
+    }).collect();
+    json!({(steps):rows,(answer):167})
+}
+
+#[tokio::test]
+async fn prefix_keeps_prompts_fixed_and_scores_every_row_independently() {
+    let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&captured);
+    let base_url = spawn_mock_server(move |_, req| {
+        let mut reply = ledger_reply(&req);
+        seen.lock().unwrap().push(req);
+        let mut tokens = 256;
+        if reply.get("steps").is_some() {
+            // Only the last row is reordered. Arithmetic remains correct.
+            reply["steps"][3] = json!({"a_after":167,"delta":-36,"m_before":203,"z_rule":"rule"});
+        } else if reply.get("1_steps").is_some() {
+            reply["2_final_answer"] = json!(0);
+            tokens += 1;
+        }
+        (200,json!({"provider":"Pinned","choices":[{"finish_reason":"stop","message":{"content":reply.to_string()}}],
+            "usage":{"completion_tokens":tokens}}).to_string())
+    }).await;
+    let cfg = ProbeConfig {
+        base_url,
+        model: "model".into(),
+        reps: 1,
+        max_tokens: 256,
+        extra_body: json!({"provider":{"order":["Pinned"],"allow_fallbacks":false}})
+            .as_object()
+            .cloned(),
+        ..Default::default()
+    };
+    let r = tapelint_probe::run_prefix_probe(&cfg).await.unwrap();
+    assert_eq!(r.route_status, "consistent");
+    assert!(!r.healthy);
+    assert_eq!(r.max_tokens_exceeded_count, 1);
+    assert_eq!(r.findings.len(), 3);
+    let f = &r.findings;
+    assert_eq!(
+        f[0].observed_nested_keys[3],
+        ["a_after", "delta", "m_before", "z_rule"]
+    );
+    assert!(!f[0].order_preserved && f[0].deltas_exact && f[0].final_exact);
+    assert!(f[1].order_preserved && f[1].deltas_exact && !f[1].final_exact);
+    assert_eq!(
+        f[1].failure_kinds,
+        ["max_tokens_exceeded", "final_mismatch"]
+    );
+    assert!(f[2].failure_kinds.is_empty());
+    assert_eq!(f[2].observed_top_keys, ["a_steps", "b_final_answer"]);
+    let requests = captured.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    for req in requests.iter() {
+        assert_eq!(req["messages"], requests[0]["messages"]);
+        assert_eq!(req["seed"], 202612);
+        assert_eq!(req["max_tokens"], 256);
+        assert_eq!(req["provider"]["allow_fallbacks"], false);
+    }
+}
+
+#[tokio::test]
+async fn prefix_route_mixing_invalidates_otherwise_successful_comparison() {
+    let base_url = spawn_mock_server(|seq, req| {
+        let reply = ledger_reply(&req);
+        let provider = if seq == 1 { "B" } else { "A" };
+        (
+            200,
+            json!({"provider":provider,"choices":[{"message":{"content":reply.to_string()}}]})
+                .to_string(),
+        )
+    })
+    .await;
+    let mut cfg = ProbeConfig {
+        base_url,
+        model: "model".into(),
+        reps: 1,
+        ..Default::default()
+    };
+    let r = tapelint_probe::run_prefix_probe(&cfg).await.unwrap();
+    assert!(r.findings.iter().all(|f| f.failure_kinds.is_empty()));
+    assert_eq!(r.route_status, "mixed");
+    assert!(!r.healthy);
+    cfg.extra_body = json!({"messages":[]}).as_object().cloned();
+    assert!(tapelint_probe::run_prefix_probe(&cfg).await.is_err());
+}
+
+#[tokio::test]
+async fn all_modes_flag_a_single_extra_token_and_keep_other_failures() {
+    let base_url = spawn_mock_server(|_, req| {
+        assert_eq!(req["max_tokens"], 512);
+        (
+            200,
+            json!({"choices":[{"message":{"content":"{}"}}],"usage":{"completion_tokens":513}})
+                .to_string(),
+        )
+    })
+    .await;
+    let mut cfg = ProbeConfig {
+        base_url,
+        model: "model".into(),
+        reps: 1,
+        max_tokens: 512,
+        ..Default::default()
+    };
+    let all = run_all_probes(&cfg).await.unwrap();
+    let key = all.key_order.unwrap();
+    assert_eq!(key.max_tokens_exceeded_count, 1);
+    assert!(key.findings[0].failure_kinds.len() >= 2);
+    assert_eq!(all.starvation.unwrap().max_tokens_exceeded_count, 2);
+    let load = all.load.unwrap();
+    assert_eq!(load.max_tokens_exceeded_count, 1);
+    assert_eq!(
+        load.findings[0].failure_kind.as_deref(),
+        Some("degenerate_object")
+    );
+    cfg.extra_body = json!({"max_tokens":23}).as_object().cloned();
+    assert!(run_key_order_probe(&cfg).await.is_err());
+}
+
+#[tokio::test]
+async fn provider_error_body_is_never_included_in_findings() {
+    let base_url = spawn_mock_server(|_, _| (400, "sensitive request echo".into())).await;
+    let cfg = ProbeConfig {
+        base_url,
+        model: "model".into(),
+        reps: 1,
+        ..Default::default()
+    };
+    let key = run_key_order_probe(&cfg).await.unwrap();
+    assert_eq!(key.findings[0].detail, "HTTP 400");
+}
+
+#[test]
+fn custom_schema_order_resolves_local_pointers_without_external_name_matching() {
+    let schema = json!({
+        "$ref":"#/$defs/Root",
+        "$defs":{"Root":{"properties":{
+            "foreign":{"$ref":"https://example.org/#/$defs/Root"},
+            "rows":{"type":"array","items":{"$ref":"#/definitions/Alias"}}
+        }}},
+        "definitions":{"Alias":{"$ref":"#/definitions/A~1B"},"A/B":{"properties":{"after":{},"before":{}}}}
+    });
+    let expected = extract_schema_order_expectations(&schema).unwrap();
+    assert_eq!(expected.top_level_order, ["foreign", "rows"]);
+    assert_eq!(expected.nested_field.as_deref(), Some("rows"));
+    assert_eq!(expected.nested_order, ["after", "before"]);
+    assert!(extract_schema_order_expectations(&json!({"$ref":"#"})).is_err());
+}

@@ -63,6 +63,7 @@ pub fn inspect_load_reply(
             detail: "Empty or null content".to_string(),
             output_chars: 0,
             finish_reason,
+            ..Default::default()
         };
     };
     if raw.trim().is_empty() {
@@ -73,6 +74,7 @@ pub fn inspect_load_reply(
             detail: "Empty or whitespace-only content".to_string(),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -87,6 +89,7 @@ pub fn inspect_load_reply(
             ),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -99,6 +102,7 @@ pub fn inspect_load_reply(
             detail: "Model returned markdown-fenced output instead of raw JSON (possible silent guided fallback).".to_string(),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -119,6 +123,7 @@ pub fn inspect_load_reply(
                 detail: format!("Invalid JSON ({err}) len={}", stripped.len()),
                 output_chars: raw.len(),
                 finish_reason,
+                ..Default::default()
             };
         }
     };
@@ -131,6 +136,7 @@ pub fn inspect_load_reply(
             detail: format!("Expected non-empty JSON object, len={}", stripped.len()),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     };
 
@@ -145,6 +151,7 @@ pub fn inspect_load_reply(
                 ),
                 output_chars: raw.len(),
                 finish_reason,
+                ..Default::default()
             };
         }
     }
@@ -161,6 +168,7 @@ pub fn inspect_load_reply(
             detail: format!("Missing expected keys: {missing:?}"),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -172,6 +180,7 @@ pub fn inspect_load_reply(
             detail: "Completion hit token limit (finish_reason=length).".to_string(),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -186,6 +195,7 @@ pub fn inspect_load_reply(
             ),
             output_chars: raw.len(),
             finish_reason,
+            ..Default::default()
         };
     }
 
@@ -196,6 +206,7 @@ pub fn inspect_load_reply(
         detail: "ok".to_string(),
         output_chars: raw.len(),
         finish_reason,
+        ..Default::default()
     }
 }
 
@@ -206,7 +217,7 @@ pub async fn run_load_probe(config: &ProbeConfig) -> Result<LoadProbeReport, Pro
 
     let (resp_fmt, expected_keys) = match &config.schema {
         Some(custom) => {
-            let props = custom
+            let props = crate::key_order::resolve_ref(custom, custom)
                 .get("properties")
                 .and_then(|v| v.as_object())
                 .filter(|m| !m.is_empty())
@@ -280,12 +291,31 @@ pub async fn run_load_probe(config: &ProbeConfig) -> Result<LoadProbeReport, Pro
 
             let body = Value::Object(body_map);
             match post_chat_completion(&client, &endpoint, &body).await {
-                Ok(resp) => inspect_load_reply(
-                    probe_id,
-                    resp.content.as_deref(),
-                    resp.finish_reason,
-                    &expected_keys,
-                ),
+                Ok(resp) => {
+                    let mut finding = inspect_load_reply(
+                        probe_id,
+                        resp.content.as_deref(),
+                        resp.finish_reason,
+                        &expected_keys,
+                    );
+                    finding.completion_tokens = resp.completion_tokens;
+                    finding.provider = resp.provider;
+                    if let Some(message) =
+                        crate::http::overshoot(resp.completion_tokens, max_tokens)
+                    {
+                        finding.detail = if finding.ok {
+                            message
+                        } else {
+                            format!("{}; {message}", finding.detail)
+                        };
+                        finding.ok = false;
+                        finding.max_tokens_exceeded = true;
+                        finding
+                            .failure_kind
+                            .get_or_insert_with(|| "max_tokens_exceeded".into());
+                    }
+                    finding
+                }
                 Err(err_msg) => LoadFinding {
                     probe_id,
                     ok: false,
@@ -293,6 +323,7 @@ pub async fn run_load_probe(config: &ProbeConfig) -> Result<LoadProbeReport, Pro
                     detail: err_msg,
                     output_chars: 0,
                     finish_reason: None,
+                    ..Default::default()
                 },
             }
         }));
@@ -312,6 +343,7 @@ pub async fn run_load_probe(config: &ProbeConfig) -> Result<LoadProbeReport, Pro
     let denom = total_probes.max(1) as f64;
 
     Ok(LoadProbeReport {
+        max_tokens_exceeded_count: findings.iter().filter(|f| f.max_tokens_exceeded).count(),
         healthy: passed_probes == total_probes,
         total_probes,
         passed_probes,

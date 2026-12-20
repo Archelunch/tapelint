@@ -11,8 +11,6 @@ use crate::{ProbeConfig, ProbeError, StarvationFinding, StarvationProbeReport};
 
 /// Grace tokens allowed above `reasoning_cap` for closing `</think>` / delimiter tokens.
 const REASONING_CAP_GRACE_TOKENS: u64 = 32;
-/// Small grace tokens above `max_tokens` for EOS / tokenizer rounding before flagging cap bug.
-const MAX_TOKENS_GRACE_TOKENS: u64 = 16;
 
 /// Build a strict JSON Schema for the hard reasoning-starvation probe.
 pub fn build_starvation_probe_schema() -> Value {
@@ -120,13 +118,9 @@ pub fn inspect_starvation_reply(
         ));
     }
 
-    if let Some(ctok) = completion_tokens
-        && ctok > u64::from(max_tokens) + MAX_TOKENS_GRACE_TOKENS
-    {
+    if let Some(message) = crate::http::overshoot(completion_tokens, max_tokens) {
         failure_kinds.push("max_tokens_exceeded".to_string());
-        details.push(format!(
-            "completion_tokens ({ctok}) exceeded requested max_tokens ({max_tokens})"
-        ));
+        details.push(message);
     }
 
     let ok = failure_kinds.is_empty();

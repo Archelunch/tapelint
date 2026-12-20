@@ -23,7 +23,15 @@ Plain data-transfer objects (`InvoiceExtraction`, `Address`, `LineItem`, fields 
 
 ## Live probe failure kinds (`tapelint probe`)
 
-Exit code `2` indicates one or more unhealthy probes.
+Exit code `2` indicates an unhealthy probe or probe execution error. All modes report `max_tokens_exceeded` when usage exceeds the requested completion cap by even one token. This measures reported completion tokens. It does not establish the amount charged. Missing usage is unknown. Use `--emit-scorecard json` or `--emit-scorecard markdown` for a summary grouped by arm and provider.
+
+### Prefix intervention (`--mode prefix-proof`)
+
+Each repetition makes three requests. The ledger stays fixed as property names change across unprefixed, numeric and alphabetic arms. This experiment is excluded from `--mode all`.
+
+- `order_mismatch` indicates a discrepancy in the top-level keys or at least one nested row. `delta_mismatch` indicates a wrong count or value of signed changes. `final_mismatch` indicates an incorrect final balance.
+- `transport_error`, `empty_content`, `truncated` and `invalid_json` indicate missing or unusable replies. Inspect the detailed findings before comparing arms.
+- `route_status` reports `consistent`, `unverified`, `mixed` or `pin_mismatch`. Only compare providers when attribution is consistent. A single named provider in the request order is checked against the observed provider. Mixed routes and unverified pins fail the comparison.
 
 ### Key-order canary (`--mode key-order`)
 
@@ -40,7 +48,6 @@ Compares uncapped shared `max_tokens` (`reasoning.effort = "high"`) against a re
 - `finish_reason_length`: Completion hit token limit before closing the JSON payload.
 - `empty_content`: No visible content was returned. Check the finish reason and usage.
 - `cap_ignored`: Reported reasoning usage exceeded the configured cap by more than the 32-token tolerance.
-- `max_tokens_exceeded`: Reported completion tokens exceeded the requested `max_tokens` (provider-side cap enforcement bug).
 
 ### Concurrent load canary (`--mode load`)
 

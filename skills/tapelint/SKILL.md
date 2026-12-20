@@ -14,7 +14,7 @@ Check that inputs precede their results in both the declared schema and the retu
 2. **Fix schema hazards in source order.**
    When `tapelint check` reports findings, read [`RULES.md`](RULES.md) for rule semantics, causal ordering fixes, and false-positive boundaries.
    - For JSON Schema files with `TL001`/`TL002`, run `tapelint check --fix <file>` or reorder `properties` and `required` directly so inputs and step derivations precede computed results.
-   - For Pydantic, DSPy, Zod, and `@ax-llm/ax` files, reorder fields in source code so declared class/object order matches causal execution order.
+   - For Pydantic, DSPy, Zod and `@ax-llm/ax`, use `tapelint check --fix <file>` on simple static declarations. Review the diff and manually address skipped dynamic declarations.
    - Re-run `tapelint check <paths...>` until every Error (`TL001`, `TL002`, `TL005`, `TL007`, `TL008`, `TL009`) clears.
    Done when `tapelint check` exits `0` on all touched schema files.
 
@@ -22,6 +22,7 @@ Check that inputs precede their results in both the declared schema and the retu
    Run when validating a new model/router route, seeing alphabetical keys on the wire despite causal source schemas, or debugging `finish_reason="length"` / empty JSON replies.
    - Pass credentials exclusively by env-var name via `--api-key-env <ENV_VAR>` so keys stay out of commands and logs.
    - Check wire key order and placeholder fabrication: `tapelint probe --base-url <url> --model <id> --mode key-order [--schema <schema.json>] --reps 8`.
+   - Compare matched ledger schemas with `--mode prefix-proof` on a pinned route. Budget three calls per repetition. Use `--emit-scorecard markdown` for a summary.
    - Check reasoning-budget starvation: `tapelint probe --base-url <url> --model <id> --mode starvation --max-tokens 2048 --reserve 256`.
    - Check concurrent guided-decoding health: `tapelint probe --base-url <url> --model <id> --mode load`.
    Read the **Live Probe Failure Kinds** section of [`RULES.md`](RULES.md) to interpret non-zero (`exit 2`) reports and sub-provider breakdowns.

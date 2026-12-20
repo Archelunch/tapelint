@@ -6,6 +6,8 @@
 mod http;
 pub mod key_order;
 pub mod load;
+mod prefix;
+pub use prefix::{PrefixFinding, PrefixProbeReport, run_prefix_probe};
 pub mod starvation;
 
 use indexmap::IndexMap;
@@ -56,7 +58,10 @@ impl std::fmt::Debug for ProbeConfig {
             .field("timeout_secs", &self.timeout_secs)
             .field("temperature", &self.temperature)
             .field("schema", &self.schema.as_ref().map(|_| "<schema>"))
-            .field("extra_body", &self.extra_body)
+            .field(
+                "extra_body",
+                &self.extra_body.as_ref().map(|_| "<extra body>"),
+            )
             .finish()
     }
 }
@@ -99,6 +104,7 @@ pub struct ProviderBreakdown {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyOrderFinding {
+    pub completion_tokens: Option<u64>,
     pub probe_id: usize,
     pub ok: bool,
     pub failure_kinds: Vec<String>,
@@ -118,6 +124,8 @@ pub struct KeyOrderFinding {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyOrderProbeReport {
+    #[serde(default)]
+    pub max_tokens_exceeded_count: usize,
     pub healthy: bool,
     pub reps: usize,
     pub passed_reps: usize,
@@ -157,8 +165,12 @@ pub struct StarvationProbeReport {
     pub findings: Vec<StarvationFinding>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct LoadFinding {
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub max_tokens_exceeded: bool,
+    pub completion_tokens: Option<u64>,
     pub probe_id: usize,
     pub ok: bool,
     pub failure_kind: Option<String>,
@@ -169,6 +181,8 @@ pub struct LoadFinding {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoadProbeReport {
+    #[serde(default)]
+    pub max_tokens_exceeded_count: usize,
     pub healthy: bool,
     pub total_probes: usize,
     pub passed_probes: usize,

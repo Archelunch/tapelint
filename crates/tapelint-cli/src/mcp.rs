@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use tapelint_core::{TapelintConfig, format_json, lint_document_with_config};
 use tapelint_parsers::{parse_file, parse_json_schema_str, parse_python_str, parse_typescript_str};
 use tapelint_probe::{
-    ProbeConfig, run_all_probes, run_key_order_probe, run_load_probe, run_starvation_probe,
+    ProbeConfig, run_all_probes, run_key_order_probe, run_load_probe, run_prefix_probe,
+    run_starvation_probe,
 };
 
 fn tool_definitions() -> Value {
@@ -62,8 +63,8 @@ fn tool_definitions() -> Value {
                         },
                         "mode": {
                             "type": "string",
-                            "enum": ["key-order", "starvation", "load", "all"],
-                            "description": "Probe mode to run (default: key-order)."
+                            "enum": ["key-order", "prefix-proof", "starvation", "load", "all"],
+                            "description": "Probe mode to run (default: key-order). Prefix-proof makes three requests per repetition and is excluded from all."
                         },
                         "reps": {
                             "type": "integer",
@@ -202,6 +203,13 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
                 serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
             )
         }
+        "prefix-proof" => {
+            let r = run_prefix_probe(&cfg).await.map_err(|e| e.to_string())?;
+            (
+                r.healthy,
+                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
+            )
+        }
         "starvation" => {
             let r = run_starvation_probe(&cfg)
                 .await
@@ -227,7 +235,7 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
         }
         other => {
             return Err(format!(
-                "unknown probe mode '{other}' (expected key-order, starvation, load, or all)"
+                "unknown probe mode '{other}' (expected key-order, prefix-proof, starvation, load, or all)"
             ));
         }
     };
