@@ -118,7 +118,7 @@ jobs:
           node scripts/pack-npm.cjs linux-arm64 artifacts/binary-aarch64-unknown-linux-gnu/tapelint dist
           node scripts/pack-npm.cjs win32-x64 artifacts/binary-x86_64-pc-windows-msvc/tapelint.exe dist
           npm pack ./bindings/npm --pack-destination dist
-          npm install --offline --ignore-scripts --no-audit --prefix "$RUNNER_TEMP/test" dist/tapelint-[0-9]*.tgz dist/tapelint-linux-x64-gnu-*.tgz
+          npm install --offline --ignore-scripts --no-audit --prefix "$RUNNER_TEMP/test" ./dist/tapelint-[0-9]*.tgz ./dist/tapelint-linux-x64-gnu-*.tgz
           "$RUNNER_TEMP/test/node_modules/.bin/tapelint" check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json
       - uses: actions/upload-artifact@v7
         with:
@@ -204,7 +204,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          for package in dist/tapelint-[a-z]*.tgz dist/tapelint-[0-9]*.tgz; do
+          for package in ./dist/tapelint-[a-z]*.tgz ./dist/tapelint-[0-9]*.tgz; do
             npm publish "$package" --provenance --access public
           done
 
