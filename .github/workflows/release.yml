@@ -25,6 +25,48 @@ jobs:
             python3 scripts/check-versions.py
           fi
 
+  # Environment variables become available only after the job starts.
+  pypi-config:
+    needs: version
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment:
+      name: pypi
+      deployment: false
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          ENABLED: ${{ vars.ENABLE_PYPI_PUBLISH == 'true' }}
+        run: |
+          echo "PyPI publishing enabled: $ENABLED"
+          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+
+  crates-config:
+    needs: version
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    environment:
+      name: crates
+      deployment: false
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          ENABLED: ${{ vars.ENABLE_CRATES_PUBLISH == 'true' }}
+          HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+        run: |
+          echo "crates.io publishing enabled: $ENABLED"
+          if [[ "$ENABLED" == true && "$HAS_TOKEN" != true ]]; then
+            echo "::error::Set CARGO_REGISTRY_TOKEN in the crates environment"
+            exit 1
+          fi
+          echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
+
   binaries:
     needs: version
     name: Binary / ${{ matrix.target }}
@@ -144,7 +186,7 @@ jobs:
 
   github-release:
     if: github.event_name == 'push' && github.event.created
-    needs: [npm, wheels, editor]
+    needs: [npm, wheels, editor, pypi-config, crates-config]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,8 +209,8 @@ jobs:
           files: dist/*
 
   pypi-publish:
-    if: github.event_name == 'push' && github.event.created && vars.ENABLE_PYPI_PUBLISH == 'true'
-    needs: github-release
+    if: github.event_name == 'push' && github.event.created && needs.pypi-config.outputs.enabled == 'true'
+    needs: [github-release, pypi-config]
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -209,8 +251,8 @@ jobs:
           done
 
   crates-publish:
-    if: github.event_name == 'push' && github.event.created && vars.ENABLE_CRATES_PUBLISH == 'true'
-    needs: github-release
+    if: github.event_name == 'push' && github.event.created && needs.crates-config.outputs.enabled == 'true'
+    needs: [github-release, crates-config]
     runs-on: ubuntu-latest
     environment: crates
     steps:

@@ -39,4 +39,12 @@ nvim --clean --headless "$TAPELINT_TEST_FILE" -c 'luafile tests/editors/neovim.l
 
 ## Distribution checks
 
-A manual run of [Release](../.github/workflows/release.yml) builds the archives, wheels, npm packages and VSIX without publishing. Creating a matching version tag triggers the GitHub release after those builds pass. Registry jobs additionally require their respective `ENABLE_PYPI_PUBLISH`, `ENABLE_NPM_PUBLISH` or `ENABLE_CRATES_PUBLISH` variable set to `true`. Configure PyPI trusted publishing, npm publishing credentials and a crates.io token for the registries in use.
+A manual run of [Release](../.github/workflows/release.yml) builds the archives, wheels, npm packages and VSIX without publishing. On `main`, the `pypi-config` and `crates-config` jobs also report which registries are enabled. They check for a Cargo token when required. They cannot verify registry permissions.
+
+Pushing a new matching version tag creates a GitHub release after the checks and builds pass. Enable each registry separately by setting its variable to `true`.
+
+| Registry | Variable | Variable scope | Publishing credentials |
+| --- | --- | --- | --- |
+| PyPI | `ENABLE_PYPI_PUBLISH` | `pypi` environment | Trusted publisher for `Archelunch/tapelint`, workflow `release.yml`, environment `pypi` |
+| crates.io | `ENABLE_CRATES_PUBLISH` | `crates` environment | `CARGO_REGISTRY_TOKEN` in `crates` with permission to publish all five crates |
+| npm | `ENABLE_NPM_PUBLISH` | Repository | `NPM_TOKEN` in `npm` with permission to publish the wrapper and platform packages |
