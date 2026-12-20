@@ -1,13 +1,12 @@
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+use crate::{OPENROUTER, ProbeMode};
+use clap::ValueEnum;
 use serde_json::{Value, json};
-use tapelint_core::{TapelintConfig, format_json, lint_document_with_config};
+use tapelint_core::{TapelintConfig, format_json_with_status, lint_document_with_config};
 use tapelint_parsers::{parse_file, parse_json_schema_str, parse_python_str, parse_typescript_str};
-use tapelint_probe::{
-    ProbeConfig, run_all_probes, run_key_order_probe, run_load_probe, run_prefix_probe,
-    run_starvation_probe,
-};
+use tapelint_probe::ProbeConfig;
 
 fn tool_definitions() -> Value {
     json!({
@@ -44,7 +43,7 @@ fn tool_definitions() -> Value {
             },
             {
                 "name": "tapelint_probe",
-                "description": "Run live wire-order, reasoning-budget starvation, or concurrent load probes against an OpenAI-compatible/OpenRouter/vLLM endpoint. Reads credentials exclusively from the named environment variable.",
+                "description": "Run live wire-order, reasoning-budget starvation, or concurrent load probes against an OpenAI-compatible/OpenRouter/vLLM endpoint. Only the configured endpoint can receive credentials or local schemas.",
                 "inputSchema": {
                     "type": "object",
                     "required": ["base_url", "model"],
@@ -59,7 +58,7 @@ fn tool_definitions() -> Value {
                         },
                         "api_key_env": {
                             "type": "string",
-                            "description": "Environment variable holding the API key (default: OPENROUTER_API_KEY)."
+                            "description": "Must match the key variable configured on the MCP server."
                         },
                         "mode": {
                             "type": "string",
@@ -68,7 +67,7 @@ fn tool_definitions() -> Value {
                         },
                         "reps": {
                             "type": "integer",
-                            "description": "Number of probe repetitions (default: 4)."
+                            "description": "Probe repetitions from 1 to 256 (default 4)."
                         },
                         "max_tokens": {
                             "type": "integer",
@@ -119,8 +118,7 @@ fn handle_tapelint_check(args: &Value) -> Result<Value, String> {
 
     let cfg = if let Some(path_str) = args.get("path").and_then(Value::as_str) {
         TapelintConfig::discover(Path::new(path_str))
-            .ok()
-            .flatten()
+            .map_err(|e| e.to_string())?
             .map(|(_, c)| c)
             .unwrap_or_default()
     } else {
@@ -132,7 +130,7 @@ fn handle_tapelint_check(args: &Value) -> Result<Value, String> {
         .map(|doc| lint_document_with_config(doc, &cfg))
         .collect();
     let passed = reports.iter().all(|r| r.passed(strict));
-    let json_text = format_json(&reports);
+    let json_text = format_json_with_status(&reports, passed);
 
     Ok(json!({
         "content": [
@@ -156,22 +154,37 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| "missing required argument `model`".to_string())?
         .to_string();
-    let api_key_env = args
-        .get("api_key_env")
-        .and_then(Value::as_str)
-        .unwrap_or("OPENROUTER_API_KEY");
-    let api_key = std::env::var(api_key_env).unwrap_or_else(|_| "EMPTY".to_string());
-
-    let mode = args
-        .get("mode")
-        .and_then(Value::as_str)
-        .unwrap_or("key-order");
-    let reps = args.get("reps").and_then(Value::as_u64).unwrap_or(4) as usize;
-    let max_tokens = args
-        .get("max_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(2048) as u32;
-    let reserve_tokens = args.get("reserve").and_then(Value::as_u64).unwrap_or(256) as u32;
+    let configured = std::env::var("TAPELINT_MCP_BASE_URL").unwrap_or_else(|_| OPENROUTER.into());
+    let trusted = base_url.trim_end_matches('/') == configured.trim_end_matches('/');
+    let key_name = std::env::var("TAPELINT_MCP_API_KEY_ENV").ok().or_else(|| {
+        (configured.trim_end_matches('/') == OPENROUTER).then(|| "OPENROUTER_API_KEY".to_owned())
+    });
+    if let Some(name) = args.get("api_key_env")
+        && (!trusted || name.as_str() != key_name.as_deref() || !name.is_string())
+    {
+        return Err("API key is not configured for this endpoint".into());
+    }
+    if !trusted && args.get("schema_path").is_some() {
+        return Err("custom schemas require the configured MCP endpoint".into());
+    }
+    let api_key = key_name
+        .filter(|_| trusted)
+        .and_then(|name| std::env::var(name).ok())
+        .unwrap_or_else(|| "EMPTY".into());
+    let mode = ProbeMode::from_str(args["mode"].as_str().unwrap_or("key-order"), false)?;
+    let number = |name: &str, default: u32| -> Result<u32, String> {
+        args.get(name).map_or(Ok(default), |v| {
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| format!("invalid {name}"))
+        })
+    };
+    let reps = number("reps", 4)? as usize;
+    if !(1..=256).contains(&reps) {
+        return Err("expected 1 to 256 repetitions".into());
+    }
+    let max_tokens = number("max_tokens", 2048)?;
+    let reserve_tokens = number("reserve", 256)?;
 
     let schema = if let Some(sp) = args.get("schema_path").and_then(Value::as_str) {
         let raw = std::fs::read_to_string(sp)
@@ -187,7 +200,7 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
         base_url,
         model,
         api_key,
-        reps: reps.max(1),
+        reps,
         concurrency: reps.clamp(1, 4),
         max_tokens,
         reserve_tokens,
@@ -195,50 +208,8 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
         ..ProbeConfig::default()
     };
 
-    let (healthy, report_json) = match mode {
-        "key-order" => {
-            let r = run_key_order_probe(&cfg).await.map_err(|e| e.to_string())?;
-            (
-                r.healthy,
-                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
-            )
-        }
-        "prefix-proof" => {
-            let r = run_prefix_probe(&cfg).await.map_err(|e| e.to_string())?;
-            (
-                r.healthy,
-                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
-            )
-        }
-        "starvation" => {
-            let r = run_starvation_probe(&cfg)
-                .await
-                .map_err(|e| e.to_string())?;
-            (
-                r.healthy,
-                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
-            )
-        }
-        "load" => {
-            let r = run_load_probe(&cfg).await.map_err(|e| e.to_string())?;
-            (
-                r.healthy,
-                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
-            )
-        }
-        "all" => {
-            let r = run_all_probes(&cfg).await.map_err(|e| e.to_string())?;
-            (
-                r.healthy,
-                serde_json::to_string_pretty(&r).map_err(|e| e.to_string())?,
-            )
-        }
-        other => {
-            return Err(format!(
-                "unknown probe mode '{other}' (expected key-order, prefix-proof, starvation, load, or all)"
-            ));
-        }
-    };
+    let report = mode.run(&cfg).await.map_err(|e| e.to_string())?;
+    let report_json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
 
     Ok(json!({
         "content": [
@@ -247,7 +218,7 @@ async fn handle_tapelint_probe(args: &Value) -> Result<Value, String> {
                 "text": report_json
             }
         ],
-        "isError": !healthy
+        "isError": !report.healthy()
     }))
 }
 

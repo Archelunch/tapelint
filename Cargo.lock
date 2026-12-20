@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "tapelint-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "ignore",
@@ -1838,11 +1838,12 @@ dependencies = [
  "thiserror",
  "tokio",
  "toml",
+ "url",
 ]
 
 [[package]]
 name = "tapelint-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "regex",
@@ -1854,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "tapelint-parsers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "oxc_allocator",
@@ -1871,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "tapelint-probe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "regex",

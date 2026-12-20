@@ -80,7 +80,8 @@ function resolveBinaryPath() {
   }
 
   const repoRoot = path.resolve(__dirname, "..", "..");
-  for (const profile of ["release", "debug"]) {
+  const local = path.join(repoRoot, "bindings", "npm") === __dirname;
+  for (const profile of local ? ["release", "debug"] : []) {
     const cargoBin = path.join(repoRoot, "target", profile, bin);
     if (isExecutable(cargoBin)) {
       return cargoBin;
@@ -105,8 +106,7 @@ function resolveBinaryPath() {
 
   throw new Error(
     `tapelint: could not locate a native binary for ${key}.\n` +
-      `Install via "cargo install tapelint-cli", "pip install tapelint", ` +
-      `reinstall with optional dependencies enabled, or set TAPELINT_BIN.`
+      `Install the platform package or set TAPELINT_BIN to the native executable.`
   );
 }
 
@@ -130,7 +130,7 @@ function check(paths, options = {}) {
   if (options.fix) args.push("--fix");
   if (options.config) args.push("--config", options.config);
   if (options.instructions) args.push("--instructions", options.instructions);
-  args.push(...paths);
+  args.push("--", ...paths);
 
   const res = runTapelint(args, { cwd: options.cwd });
   if (res.error) {

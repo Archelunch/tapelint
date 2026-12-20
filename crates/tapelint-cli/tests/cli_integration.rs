@@ -1,3 +1,4 @@
+mod support;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -201,6 +202,8 @@ fn budget_command_outputs_json_and_snippet() {
 fn mcp_stdio_initialize_list_and_call() {
     let mut child = Command::new(bin())
         .arg("mcp")
+        .env_remove("TAPELINT_MCP_BASE_URL")
+        .env_remove("TAPELINT_MCP_API_KEY_ENV")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -234,6 +237,12 @@ fn mcp_stdio_initialize_list_and_call() {
                 }
             }
         }),
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+            "name":"tapelint_probe","arguments":{"model":"test","base_url":"http://localhost:1","api_key_env":"HOME"}
+        }}),
+        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+            "name":"tapelint_probe","arguments":{"model":"test","base_url":"http://localhost:1","schema_path":"not-read"}
+        }}),
     ];
 
     {
@@ -254,8 +263,8 @@ fn mcp_stdio_initialize_list_and_call() {
 
     assert_eq!(
         lines.len(),
-        3,
-        "expected 3 responses (notification ignored)"
+        5,
+        "expected 5 responses (notification ignored)"
     );
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "tapelint");
@@ -265,6 +274,14 @@ fn mcp_stdio_initialize_list_and_call() {
     assert_eq!(lines[2]["result"]["isError"], true);
     let check_text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(check_text.contains("TL001"));
+    assert_eq!(
+        lines[3]["error"]["message"],
+        "API key is not configured for this endpoint"
+    );
+    assert_eq!(
+        lines[4]["error"]["message"],
+        "custom schemas require the configured MCP endpoint"
+    );
 }
 
 #[test]
@@ -343,40 +360,7 @@ fn check_fix_round_trips_all_source_fixtures_and_leaves_dtos_alone() {
 
 #[test]
 fn probe_cli_emits_scorecards_and_keeps_unhealthy_exit_status() {
-    use std::io::{BufRead, BufReader, Read};
-    use std::net::TcpListener;
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let server = std::thread::spawn(move || {
-        for mut socket in listener.incoming().flatten().take(6) {
-            let mut reader = BufReader::new(&socket);
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                assert!(reader.read_line(&mut line).unwrap() > 0);
-                if line.trim().is_empty() {
-                    break;
-                }
-                if let Some(len) = line.to_lowercase().strip_prefix("content-length:") {
-                    length = len.trim().parse().unwrap();
-                }
-            }
-            let mut body = vec![0; length];
-            reader.read_exact(&mut body).unwrap();
-            let reply = serde_json::json!({
-                "provider":"Mock|Provider",
-                "choices":[{"finish_reason":"stop","message":{"content":"{}"}}]
-            })
-            .to_string();
-            write!(
-                socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                reply.len()
-            )
-            .unwrap();
-        }
-    });
+    let (url, server) = support::mock_provider(6, "Mock|Provider", |_| {});
     let run = |format: &str| {
         let result = Command::new(bin())
             .args([
@@ -387,8 +371,6 @@ fn probe_cli_emits_scorecards_and_keeps_unhealthy_exit_status() {
                 &url,
                 "--model",
                 "mock",
-                "--api-key-env",
-                "TAPELINT_TEST_ONLY",
                 "--reps",
                 "1",
                 "--timeout",
@@ -396,7 +378,7 @@ fn probe_cli_emits_scorecards_and_keeps_unhealthy_exit_status() {
                 "--emit-scorecard",
                 format,
             ])
-            .env_remove("TAPELINT_TEST_ONLY")
+            .env("OPENROUTER_API_KEY", "do-not-forward")
             .output()
             .unwrap();
         assert_eq!(result.status.code(), Some(2));
@@ -418,4 +400,47 @@ fn probe_cli_emits_scorecards_and_keeps_unhealthy_exit_status() {
     assert!(markdown.contains("alpha_prefix"));
     assert!(markdown.contains("| 0/1 | — | — |"));
     server.join().unwrap();
+}
+
+#[test]
+fn config_discovery_and_json_status_match_command_results() {
+    let dir = std::env::temp_dir().join(format!("tapelint-config-{}", std::process::id()));
+    let child = dir.join("sub");
+    std::fs::create_dir_all(&child).unwrap();
+    let config = dir.join("tapelint.toml");
+    std::fs::write(
+        &config,
+        "[rules]\nTL001='warning'\n[budget]\ndefault_max_tokens=1234",
+    )
+    .unwrap();
+    let file = child.join("schema.json");
+    std::fs::write(&file, r#"{"properties":{"after":{},"before":{}}}"#).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(bin())
+            .current_dir(&child)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = |strict: bool| {
+        let args = ["check", "--format", "json", "schema.json", "--strict"];
+        let res = run(&args[..4 + usize::from(strict)]);
+        let payload: serde_json::Value = serde_json::from_slice(&res.stdout).unwrap();
+        assert_eq!(payload["passed"], res.status.success());
+        res.status.success()
+    };
+    assert!(check(false));
+    assert!(!check(true));
+    let budget = run(&["budget", "--format", "json"]);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&budget.stdout).unwrap()["max_tokens"],
+        1234
+    );
+    std::fs::write(&file, "{").unwrap();
+    assert!(!check(false));
+    std::fs::write(&config, "[rules").unwrap();
+    assert!(
+        String::from_utf8_lossy(&run(&["check", "schema.json"]).stderr).contains("tapelint.toml")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

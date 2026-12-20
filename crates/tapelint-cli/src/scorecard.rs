@@ -49,6 +49,16 @@ pub struct Scorecard<'a> {
 }
 
 impl Report {
+    pub fn healthy(&self) -> bool {
+        match self {
+            Self::Key(r) => r.healthy,
+            Self::Load(r) => r.healthy,
+            Self::Starvation(r) => r.healthy,
+            Self::Prefix(r) => r.healthy,
+            Self::All(r) => r.healthy,
+        }
+    }
+
     pub fn scorecard<'a>(&self, cfg: &'a ProbeConfig) -> Scorecard<'a> {
         let mut groups: IndexMap<(&str, Option<&str>), Row> = IndexMap::new();
         fn record<'a, 'b>(
@@ -71,13 +81,12 @@ impl Report {
             row.max_completion_tokens = row.max_completion_tokens.max(tokens);
             row
         }
-        let (healthy, key, starve, load, prefix) = match self {
-            Self::Key(r) => (r.healthy, Some(r), None, None, None),
-            Self::Load(r) => (r.healthy, None, None, Some(r), None),
-            Self::Starvation(r) => (r.healthy, None, Some(r), None, None),
-            Self::Prefix(r) => (r.healthy, None, None, None, Some(r)),
+        let (key, starve, load, prefix) = match self {
+            Self::Key(r) => (Some(r), None, None, None),
+            Self::Load(r) => (None, None, Some(r), None),
+            Self::Starvation(r) => (None, Some(r), None, None),
+            Self::Prefix(r) => (None, None, None, Some(r)),
             Self::All(r) => (
-                r.healthy,
                 r.key_order.as_ref(),
                 r.starvation.as_ref(),
                 r.load.as_ref(),
@@ -156,7 +165,7 @@ impl Report {
         Scorecard {
             model: &cfg.model,
             max_tokens: cfg.max_tokens,
-            healthy,
+            healthy: self.healthy(),
             route_status: prefix.map(|r| r.route_status),
             rows: groups.into_values().collect(),
         }
@@ -213,5 +222,142 @@ impl Scorecard<'_> {
             .unwrap();
         }
         out
+    }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Route {
+    model: String,
+    provider: String,
+}
+
+fn routes(input: &str) -> Result<Vec<Route>, &'static str> {
+    let routes: Vec<Route> = serde_json::from_str(input).map_err(|_| "invalid route list")?;
+    let mut seen = std::collections::HashSet::new();
+    let valid = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.trim() == s
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./: ()+".contains(c))
+    };
+    if !(1..=4).contains(&routes.len())
+        || routes.iter().any(|r| {
+            !valid(&r.model) || !valid(&r.provider) || !seen.insert((&r.model, &r.provider))
+        })
+    {
+        return Err("expected one to four distinct model/provider pairs");
+    }
+    Ok(routes)
+}
+
+/// Build the entire snapshot before writing anything. Unhealthy observations
+/// are useful, but an unverified provider must never replace a known route.
+pub async fn refresh(input: &str, mut config: ProbeConfig) -> Result<String, &'static str> {
+    let routes = routes(input)?;
+    if config.api_key.trim().is_empty() {
+        return Err("missing scorecard API key");
+    }
+    let mut out = String::from(
+        "# Provider scorecard\n\n[Method and refresh configuration](scorecard.md)\n\n",
+    );
+    for route in routes {
+        config.model = route.model;
+        config.extra_body = Some(serde_json::Map::from_iter([(
+            "provider".into(),
+            serde_json::json!({"order":[route.provider],"allow_fallbacks":false}),
+        )]));
+        let all = tapelint_probe::run_all_probes(&config)
+            .await
+            .map_err(|_| "probe failed")?;
+        let mut card = Report::All(Box::new(all)).scorecard(&config);
+        if !card.attributed_to(&route.provider, 4 * config.reps) {
+            return Err("incomplete or misrouted probe suite");
+        }
+        let prefix = tapelint_probe::run_prefix_probe(&config)
+            .await
+            .map_err(|_| "prefix probe failed")?;
+        let comparison = Report::Prefix(prefix).scorecard(&config);
+        if comparison.route_status != Some("consistent")
+            || !comparison.attributed_to(&route.provider, 3 * config.reps)
+        {
+            return Err("incomplete or misrouted prefix comparison");
+        }
+        card.rows.extend(comparison.rows);
+        card.healthy &= comparison.healthy;
+        out.push_str(&card.markdown());
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+impl Scorecard<'_> {
+    fn attributed_to(&self, provider: &str, calls: usize) -> bool {
+        self.rows
+            .iter()
+            .all(|r| r.provider.as_deref() == Some(provider))
+            && self.rows.iter().map(|r| r.calls).sum::<usize>() == calls
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ROUTES: &str = r#"[{"model":"vendor/model","provider":"Mock"}]"#;
+
+    #[tokio::test]
+    async fn invalid_routes_and_missing_key_stop_before_probing() {
+        for input in [
+            "[]",
+            r#"[{"model":"m","provider":"p|broken"}]"#,
+            r#"[{"model":"m","provider":"p","allow_fallbacks":true}]"#,
+            r#"[{"model":"m","provider":"p"},{"model":"m","provider":"p"}]"#,
+        ] {
+            assert!(routes(input).is_err());
+        }
+        let config = ProbeConfig {
+            api_key: String::new(),
+            ..Default::default()
+        };
+        assert!(refresh(ROUTES, config).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn refresh_requires_attributed_calls_and_only_returns_aggregates() {
+        for (count, provider) in [(14, "Mock"), (8, "Unexpected")] {
+            let (base_url, server) = support::mock_provider(count, provider, |request| {
+                assert_eq!(request["model"], "vendor/model");
+                assert_eq!(
+                    request["provider"],
+                    json!({"order":["Mock"],"allow_fallbacks":false})
+                );
+                assert_eq!(request["max_tokens"], 2048);
+            });
+            let config = ProbeConfig {
+                base_url,
+                api_key: "mock-key".into(),
+                reps: 2,
+                concurrency: 2,
+                timeout_secs: 3,
+                ..Default::default()
+            };
+            let result = refresh(ROUTES, config).await;
+            if provider == "Mock" {
+                let card = result.unwrap();
+                assert!(card.contains("unhealthy"));
+                assert_eq!(card.matches("| Mock |").count(), 7);
+                assert!(!card.contains("mock-key") && !card.contains("private mock content"));
+            } else {
+                assert_eq!(result.unwrap_err(), "incomplete or misrouted probe suite");
+            }
+            server.join().unwrap();
+        }
     }
 }

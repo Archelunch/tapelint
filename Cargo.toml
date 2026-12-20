@@ -8,18 +8,22 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.93"
 license = "MIT"
+authors = ["Mikhail Pavlukhin <michael@pavlukhinlab.com>"]
 repository = "https://github.com/Archelunch/tapelint"
 homepage = "https://github.com/Archelunch/tapelint"
+readme = "README.md"
+keywords = ["llm", "json-schema", "structured-outputs", "linter", "mcp"]
+categories = ["development-tools", "command-line-utilities", "parsing"]
 description = "Zero-runtime-dependency Rust linter, live wire-order probe, budget advisor, and MCP server for LLM structured outputs."
 
 [workspace.dependencies]
-tapelint-core = { path = "crates/tapelint-core", version = "0.1.0" }
-tapelint-parsers = { path = "crates/tapelint-parsers", version = "0.1.0" }
-tapelint-probe = { path = "crates/tapelint-probe", version = "0.1.0" }
+tapelint-core = { path = "crates/tapelint-core", version = "0.2.0" }
+tapelint-parsers = { path = "crates/tapelint-parsers", version = "0.2.0" }
+tapelint-probe = { path = "crates/tapelint-probe", version = "0.2.0" }
 
 clap = { version = "4.5", features = ["derive", "env"] }
 ignore = "0.4"

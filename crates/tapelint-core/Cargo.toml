@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["development-tools", "parsing"]
 description = "Core static schema linter rules, causal autofixer, SARIF/JSON/text formatters, and reserve-tail budget advisor for tapelint."
 
 [dependencies]

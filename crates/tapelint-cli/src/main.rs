@@ -1,3 +1,4 @@
+mod lsp;
 mod mcp;
 mod scorecard;
 use scorecard::{CardFormat, Report};
@@ -11,8 +12,8 @@ use ignore::WalkBuilder;
 use rayon::prelude::*;
 use serde_json::Value;
 use tapelint_core::{
-    BudgetTarget, LintReport, TapelintConfig, compute_reserve_budget, format_json, format_sarif,
-    format_text, lint_document_with_config,
+    BudgetTarget, LintReport, TapelintConfig, compute_reserve_budget, format_json_with_status,
+    format_sarif, format_text, lint_document_with_config,
 };
 use tapelint_parsers::{SourceKind, fix_source, parse_file};
 use tapelint_probe::{
@@ -24,7 +25,7 @@ use tapelint_probe::{
 #[command(
     name = "tapelint",
     version,
-    about = "Zero-runtime-dependency Rust linter, live wire-order probe, budget advisor, and MCP server for LLM structured outputs."
+    about = "Check structured output schemas, inspect live responses and estimate token budgets."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -52,6 +53,20 @@ enum ProbeMode {
     Starvation,
     Load,
     All,
+}
+
+const OPENROUTER: &str = "https://openrouter.ai/api/v1";
+
+impl ProbeMode {
+    async fn run(self, cfg: &ProbeConfig) -> Result<Report, tapelint_probe::ProbeError> {
+        match self {
+            ProbeMode::KeyOrder => run_key_order_probe(cfg).await.map(Report::Key),
+            ProbeMode::PrefixProof => run_prefix_probe(cfg).await.map(Report::Prefix),
+            ProbeMode::Starvation => run_starvation_probe(cfg).await.map(Report::Starvation),
+            ProbeMode::Load => run_load_probe(cfg).await.map(Report::Load),
+            ProbeMode::All => run_all_probes(cfg).await.map(|r| Report::All(Box::new(r))),
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -93,9 +108,9 @@ enum Commands {
         #[arg(long)]
         model: String,
 
-        /// Environment variable containing the API key (never pass raw keys via CLI args).
-        #[arg(long, default_value = "OPENROUTER_API_KEY")]
-        api_key_env: String,
+        /// API key environment variable. Defaults to OPENROUTER_API_KEY only on OpenRouter.
+        #[arg(long)]
+        api_key_env: Option<String>,
 
         /// Probe suite to run. The prefix experiment is opt-in.
         #[arg(long, value_enum, default_value_t = ProbeMode::KeyOrder)]
@@ -138,23 +153,30 @@ enum Commands {
         format: SimpleFormat,
     },
 
-    /// Calculate safe reserve-tail reasoning budgets and emit config snippets for vLLM, OpenRouter, LiteLLM, DSPy, or Ax.
+    /// Run 14 OpenRouter calls per pinned route and print one Markdown snapshot.
+    Scorecard {
+        /// JSON array of one to four model/provider objects.
+        #[arg(long, env = "TAPELINT_ROUTES", hide_env_values = true)]
+        routes: String,
+    },
+
+    /// Calculate suggested reserve-tail reasoning budgets and emit config snippets for vLLM, OpenRouter, LiteLLM, DSPy, or Ax.
     Budget {
         /// Total completion max_tokens cap.
-        #[arg(long, default_value_t = 8192)]
-        max_tokens: u32,
+        #[arg(long)]
+        max_tokens: Option<u32>,
 
         /// Tokens reserved for the final structured JSON payload.
-        #[arg(long, default_value_t = 256)]
-        reserve: u32,
+        #[arg(long)]
+        reserve: Option<u32>,
 
         /// Optional schema file (.json, .py, .ts) to estimate minimum JSON tail tokens.
         #[arg(long)]
         schema: Option<PathBuf>,
 
         /// Target runtime/framework: vllm, openrouter, litellm, dspy, or ax.
-        #[arg(long, default_value = "openrouter")]
-        target: String,
+        #[arg(long)]
+        target: Option<String>,
 
         /// Output format: text or json.
         #[arg(long, value_enum, default_value_t = SimpleFormat::Text)]
@@ -163,6 +185,9 @@ enum Commands {
 
     /// Start the JSON-RPC 2.0 stdio MCP server exposing tapelint_check and tapelint_probe tools.
     Mcp,
+
+    /// Serve editor diagnostics and code actions over LSP stdio.
+    Lsp,
 
     /// Scaffold a default tapelint.toml configuration file in the current directory.
     Init {
@@ -202,12 +227,12 @@ fn load_config(explicit: Option<&Path>, paths: &[PathBuf]) -> Result<TapelintCon
         return TapelintConfig::from_file(cfg_path).map_err(|e| e.to_string());
     }
     if let Some(first) = paths.first()
-        && let Ok(Some((_, cfg))) = TapelintConfig::discover(first)
+        && let Some((_, cfg)) = TapelintConfig::discover(first).map_err(|e| e.to_string())?
     {
         return Ok(cfg);
     }
     if let Ok(cwd) = std::env::current_dir()
-        && let Ok(Some((_, cfg))) = TapelintConfig::discover(&cwd)
+        && let Some((_, cfg)) = TapelintConfig::discover(&cwd).map_err(|e| e.to_string())?
     {
         return Ok(cfg);
     }
@@ -296,10 +321,12 @@ fn run_check(
         eprintln!("parse error: {err}");
     }
 
+    let all_passed =
+        !fix_failed && parse_errors.is_empty() && reports.iter().all(|r| r.passed(strict));
     let use_color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let rendered = match format {
         OutputFormat::Text => format_text(&reports, use_color),
-        OutputFormat::Json => format_json(&reports),
+        OutputFormat::Json => format_json_with_status(&reports, all_passed),
         OutputFormat::Sarif => format_sarif(&reports),
     };
     print!("{rendered}");
@@ -307,8 +334,6 @@ fn run_check(
         println!();
     }
 
-    let all_passed =
-        !fix_failed && parse_errors.is_empty() && reports.iter().all(|r| r.passed(strict));
     if all_passed {
         ExitCode::SUCCESS
     } else {
@@ -394,7 +419,7 @@ fn print_load_text(r: &LoadProbeReport) {
 async fn run_probe_cmd(
     base_url: String,
     model: String,
-    api_key_env: String,
+    api_key_env: Option<String>,
     mode: ProbeMode,
     schema_path: Option<PathBuf>,
     reps: usize,
@@ -406,7 +431,11 @@ async fn run_probe_cmd(
     emit_scorecard: Option<CardFormat>,
     format: SimpleFormat,
 ) -> ExitCode {
-    let api_key = std::env::var(&api_key_env).unwrap_or_else(|_| "EMPTY".to_string());
+    let api_key = api_key_env
+        .as_deref()
+        .or_else(|| (base_url.trim_end_matches('/') == OPENROUTER).then_some("OPENROUTER_API_KEY"))
+        .and_then(|key| std::env::var(key).ok())
+        .unwrap_or_else(|| "EMPTY".to_string());
 
     let schema = if let Some(sp) = schema_path {
         match std::fs::read_to_string(&sp) {
@@ -456,24 +485,19 @@ async fn run_probe_cmd(
         extra_body,
     };
 
-    let result = match mode {
-        ProbeMode::KeyOrder => run_key_order_probe(&cfg).await.map(Report::Key),
-        ProbeMode::PrefixProof => run_prefix_probe(&cfg).await.map(Report::Prefix),
-        ProbeMode::Starvation => run_starvation_probe(&cfg).await.map(Report::Starvation),
-        ProbeMode::Load => run_load_probe(&cfg).await.map(Report::Load),
-        ProbeMode::All => run_all_probes(&cfg).await.map(|r| Report::All(Box::new(r))),
-    };
-    let report = match result {
+    let report = match mode.run(&cfg).await {
         Ok(r) => r,
         Err(e) => {
             eprintln!("probe error: {e}");
             return ExitCode::from(2);
         }
     };
-    let card = report.scorecard(&cfg);
+    let card = || report.scorecard(&cfg);
     match (emit_scorecard, format) {
-        (Some(CardFormat::Json), _) => println!("{}", serde_json::to_string_pretty(&card).unwrap()),
-        (Some(CardFormat::Markdown), _) => print!("{}", card.markdown()),
+        (Some(CardFormat::Json), _) => {
+            println!("{}", serde_json::to_string_pretty(&card()).unwrap())
+        }
+        (Some(CardFormat::Markdown), _) => print!("{}", card().markdown()),
         (None, SimpleFormat::Json) => {
             println!("{}", serde_json::to_string_pretty(&report).unwrap())
         }
@@ -481,7 +505,7 @@ async fn run_probe_cmd(
             Report::Key(r) => print_key_order_text(r),
             Report::Load(r) => print_load_text(r),
             Report::Starvation(r) => print_starvation_text(r),
-            Report::Prefix(_) => print!("{}", card.markdown()),
+            Report::Prefix(_) => print!("{}", card().markdown()),
             Report::All(r) => {
                 if let Some(ko) = &r.key_order {
                     print_key_order_text(ko);
@@ -495,7 +519,7 @@ async fn run_probe_cmd(
             }
         },
     }
-    if card.healthy {
+    if report.healthy() {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(2)
@@ -581,7 +605,7 @@ fn run_init_cmd(force: bool) -> ExitCode {
     }
 }
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -638,7 +662,48 @@ async fn main() -> ExitCode {
             schema,
             target,
             format,
-        } => run_budget_cmd(max_tokens, reserve, schema, &target, format),
+        } => {
+            let defaults = match load_config(None, schema.as_slice()) {
+                Ok(cfg) => cfg.budget,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            run_budget_cmd(
+                max_tokens.unwrap_or(defaults.default_max_tokens),
+                reserve.unwrap_or(defaults.default_reserve_tokens),
+                schema,
+                target.as_deref().unwrap_or(&defaults.default_target),
+                format,
+            )
+        }
+        Commands::Scorecard { routes } => {
+            let cfg = ProbeConfig {
+                api_key: std::env::var("OPENROUTER_API_KEY").unwrap_or_default(),
+                reps: 2,
+                concurrency: 2,
+                timeout_secs: 30,
+                ..Default::default()
+            };
+            match scorecard::refresh(&routes, cfg).await {
+                Ok(snapshot) => {
+                    print!("{snapshot}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("scorecard: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Commands::Lsp => match lsp::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("LSP error: {e}");
+                ExitCode::FAILURE
+            }
+        },
         Commands::Mcp => match mcp::run_mcp_stdio().await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

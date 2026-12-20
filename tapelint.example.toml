@@ -13,7 +13,7 @@
 # TL009 = "error"   # C2_HARD_CONSTRAINT_ON_REASONING
 # TL010 = "warning" # D1_DECODER_HAZARD
 
-# Optional custom domain causal pairs: emitting any `outputs` key before any `inputs` key triggers TL001/TL002
+# Optional custom domain causal pairs: used by TL001, TL002 and field reordering
 [[causal_pairs]]
 inputs = ["dose", "patient_weight_kg", "renal_clearance"]
 outputs = ["safe_to_administer", "adjusted_dose_mg"]
@@ -23,7 +23,7 @@ inputs = ["measured_value", "threshold"]
 outputs = ["breach_detected", "penalty"]
 
 [budget]
-# Default reserve-tail guardrail settings for `tapelint budget` and `tapelint probe --mode starvation`
+# Default reserve-tail guardrail settings for `tapelint budget`
 default_max_tokens = 8192
 default_reserve_tokens = 256
 default_target = "openrouter"

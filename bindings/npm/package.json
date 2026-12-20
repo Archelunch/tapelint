@@ -1,7 +1,8 @@
 {
   "name": "tapelint",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Fast static linter and live wire-order probe for LLM structured-output schemas (Zod, @ax-llm/ax, JSON Schema, Pydantic)",
+  "author": "Mikhail Pavlukhin <michael@pavlukhinlab.com>",
   "license": "MIT",
   "keywords": [
     "llm",
@@ -36,11 +37,11 @@
     "README.md"
   ],
   "optionalDependencies": {
-    "@tapelint/darwin-arm64": "0.1.0",
-    "@tapelint/darwin-x64": "0.1.0",
-    "@tapelint/linux-x64-gnu": "0.1.0",
-    "@tapelint/linux-arm64-gnu": "0.1.0",
-    "@tapelint/win32-x64-msvc": "0.1.0"
+    "@tapelint/darwin-arm64": "0.2.0",
+    "@tapelint/darwin-x64": "0.2.0",
+    "@tapelint/linux-x64-gnu": "0.2.0",
+    "@tapelint/linux-arm64-gnu": "0.2.0",
+    "@tapelint/win32-x64-msvc": "0.2.0"
   },
   "scripts": {
     "test": "node --check bin/tapelint.js && node --check index.js"

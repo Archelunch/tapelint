@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["development-tools", "parsing"]
 description = "Zero-code-execution Rust AST parsers for JSON Schema, Python (Pydantic/dataclass/TypedDict/DSPy), and TypeScript/JavaScript (Zod/Ax/interfaces)."
 
 [dependencies]
