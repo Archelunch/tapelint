@@ -1,0 +1,47 @@
+name: Provider scorecard
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provider-scorecard
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_SCORECARD == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build tapelint
+        run: cargo build --locked --release --bin tapelint
+      - name: Measure configured routes
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          TAPELINT_ROUTES: ${{ vars.TAPELINT_ROUTES }}
+        run: |
+          set -euo pipefail
+          target/release/tapelint scorecard > "$RUNNER_TEMP/scorecard.md"
+          test -s "$RUNNER_TEMP/scorecard.md"
+      - name: Update the snapshot
+        run: |
+          set -euo pipefail
+          {
+            head -n 2 "$RUNNER_TEMP/scorecard.md"
+            date -u '+Measured on %Y-%m-%d UTC.'
+            echo
+            tail -n +3 "$RUNNER_TEMP/scorecard.md"
+          } > docs/PROVIDER_SCORECARD.md
+          git add -- docs/PROVIDER_SCORECARD.md
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'docs: refresh provider scorecard' -- docs/PROVIDER_SCORECARD.md
+          git push origin HEAD:refs/heads/main

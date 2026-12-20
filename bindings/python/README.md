@@ -2,17 +2,9 @@
 
 This package distributes the native `tapelint` Rust binary as a Python wheel via `maturin` (`bindings = "bin"`), with zero Python runtime dependencies.
 
-## Install
-
-```bash
-pip install tapelint
-# or run without installing
-uvx tapelint check .
-```
-
 ## Build wheel from source
 
-Requires Rust (`cargo`) and `maturin`:
+Run from the repository root with Rust installed.
 
 ```bash
 pip install maturin

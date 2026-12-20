@@ -14,6 +14,7 @@ env:
 
 jobs:
   build-binaries:
+    if: github.event.deleted == false
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -56,7 +57,7 @@ jobs:
             npm_cpu: x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -77,7 +78,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" dist/
           Compress-Archive -Path "dist/${{ matrix.bin }}" -DestinationPath "dist/tapelint-${{ matrix.target }}.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
           path: |
@@ -89,7 +90,7 @@ jobs:
     needs: build-binaries
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: artifacts
@@ -99,7 +100,7 @@ jobs:
         run: |
           cd artifacts
           sha256sum tapelint-*.tar.gz tapelint-*.zip > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
@@ -108,6 +109,7 @@ jobs:
             artifacts/SHA256SUMS.txt
 
   pypi-wheels:
+    if: github.event.deleted == false
     name: Build PyPI wheels (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -130,14 +132,14 @@ jobs:
             manylinux: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: bindings/python
           target: ${{ matrix.target }}
           args: --release --out ../../wheels
           manylinux: ${{ matrix.manylinux }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.target }}
           path: wheels
@@ -151,7 +153,7 @@ jobs:
       name: pypi
       url: https://pypi.org/p/tapelint
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheels-*
           path: wheels
@@ -169,12 +171,12 @@ jobs:
       name: npm
       url: https://www.npmjs.com/package/tapelint
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "20"
           registry-url: "https://registry.npmjs.org"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: artifacts
@@ -194,6 +196,7 @@ jobs:
           {
             "name": "@tapelint/${pkg}",
             "version": "${VERSION}",
+            "author": "Mikhail Pavlukhin <michael@pavlukhinlab.com>",
             "license": "MIT",
             "os": ["${os_name}"],
             "cpu": ["${cpu}"],
@@ -222,3 +225,40 @@ jobs:
           '
 
           npm publish bindings/npm --provenance --access public
+
+  crates-publish:
+    name: Publish to crates.io
+    if: ${{ vars.ENABLE_CRATES_PUBLISH == 'true' }}
+    needs: build-binaries
+    runs-on: ubuntu-latest
+    environment:
+      name: crates
+      url: https://crates.io/crates/tapelint-cli
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish workspace crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          publish_crate() {
+            local crate="$1"
+            local out
+            if out="$(cargo publish -p "${crate}" --locked 2>&1)"; then
+              echo "${out}"
+            elif echo "${out}" | grep -q "already exists on crates.io index"; then
+              echo "Skipping ${crate}: version already published on crates.io."
+            else
+              echo "${out}" >&2
+              return 1
+            fi
+          }
+
+          publish_crate tapelint-core
+          sleep 25
+          publish_crate tapelint-parsers
+          publish_crate tapelint-probe
+          sleep 25
+          publish_crate tapelint-cli

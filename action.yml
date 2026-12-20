@@ -35,9 +35,9 @@ inputs:
     required: false
     default: ""
   version:
-    description: "Release tag to download (e.g. v0.1.0, latest, or 'source' to build from local checkout)"
+    description: "Release tag to download (e.g. v0.2.0, latest, or 'source' to build from local checkout)"
     required: false
-    default: "latest"
+    default: "source"
   base-url:
     description: "OpenAI-compatible base URL for mode=probe (e.g. https://openrouter.ai/api/v1)"
     required: false
@@ -49,9 +49,9 @@ inputs:
   api-key-env:
     description: "Environment variable name holding the API key for mode=probe"
     required: false
-    default: "OPENROUTER_API_KEY"
+    default: ""
   probe-mode:
-    description: "Probe suite when mode=probe: key-order, starvation, load, or all"
+    description: "Probe suite when mode=probe: key-order, prefix-proof, starvation, load, or all"
     required: false
     default: "key-order"
   schema:
@@ -91,7 +91,7 @@ runs:
         fi
 
         if [ "$TAPELINT_VERSION" = "source" ]; then
-          cargo build --release --manifest-path "${GITHUB_ACTION_PATH}/Cargo.toml" --bin tapelint
+          cargo build --locked --release --manifest-path "${GITHUB_ACTION_PATH}/Cargo.toml" --bin tapelint
           echo "${GITHUB_ACTION_PATH}/target/release" >> "$GITHUB_PATH"
           exit 0
         fi
@@ -106,7 +106,7 @@ runs:
           MINGW*-x86_64|MSYS*-x86_64|CYGWIN*-x86_64) TARGET="x86_64-pc-windows-msvc"; EXT="zip" ;;
           *)
             echo "Unsupported platform ${OS}-${ARCH}; building from source"
-            cargo install --locked tapelint-cli
+            cargo install --locked --path "${GITHUB_ACTION_PATH}/crates/tapelint-cli"
             exit 0
             ;;
         esac
@@ -131,7 +131,7 @@ runs:
           echo "$INSTALL_DIR" >> "$GITHUB_PATH"
         else
           echo "Release archive not found at ${URL}; falling back to cargo install"
-          cargo install --locked tapelint-cli
+          cargo install --locked --path "${GITHUB_ACTION_PATH}/crates/tapelint-cli"
         fi
 
     - name: Run tapelint check
@@ -155,7 +155,7 @@ runs:
         fi
         # shellcheck disable=SC2206
         PATH_ARR=($INPUT_PATHS)
-        ARGS+=("${PATH_ARR[@]}")
+        ARGS+=(-- "${PATH_ARR[@]}")
 
         EXIT_CODE=0
         if [ "$INPUT_FORMAT" = "sarif" ]; then
@@ -201,12 +201,14 @@ runs:
           probe
           --base-url "$INPUT_BASE_URL"
           --model "$INPUT_MODEL"
-          --api-key-env "$INPUT_API_KEY_ENV"
           --mode "$INPUT_PROBE_MODE"
           --reps "$INPUT_REPS"
           --max-tokens "$INPUT_MAX_TOKENS"
           --reserve "$INPUT_RESERVE"
         )
+        if [ -n "$INPUT_API_KEY_ENV" ]; then
+          ARGS+=(--api-key-env "$INPUT_API_KEY_ENV")
+        fi
         if [ -n "$INPUT_SCHEMA" ]; then
           ARGS+=(--schema "$INPUT_SCHEMA")
         fi

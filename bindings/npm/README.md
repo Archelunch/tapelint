@@ -2,27 +2,28 @@
 
 Native Rust linter and live wire-order probe for LLM structured-output schemas (`Zod`, `@ax-llm/ax`, JSON Schema, Pydantic, DSPy).
 
-## Install
+## Build from source
 
-```bash
-npm install -D tapelint
-# or run directly
-npx tapelint check src/
+From the repository root, run the following commands.
+
+```sh
+cargo build --locked --release --bin tapelint
+node bindings/npm/bin/tapelint.js --help
 ```
 
 ## Programmatic usage
 
 ```ts
-import { check } from "tapelint";
+const { check } = require("./bindings/npm");
 
 const { status, report } = check(["src/schemas.ts"], { strict: true });
 ```
 
 ## Binary resolution
 
-The launcher resolves the native `tapelint` binary in order:
+The launcher checks these locations in order.
 
 1. `TAPELINT_BIN` environment variable
 2. Platform optional dependency (`@tapelint/<platform>-<arch>`)
-3. Local Cargo build (`target/release/tapelint` or `target/debug/tapelint`)
+3. Local Cargo build in a source checkout (`target/release/tapelint` or `target/debug/tapelint`)
 4. `tapelint` on `PATH`
