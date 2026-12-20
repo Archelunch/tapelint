@@ -84,3 +84,22 @@ jobs:
         run: |
           python -m pip install --no-index dist/*.whl
           tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json
+
+  homebrew:
+    name: Homebrew install
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the formula in a local tap
+        run: |
+          brew tap-new --no-git local/tapelint
+          cp Formula/tapelint.rb "$(brew --repository local/tapelint)/Formula/"
+          if brew commands | grep -qx trust; then
+            brew trust --formula local/tapelint/tapelint
+          fi
+          brew install --HEAD local/tapelint/tapelint
+          brew test local/tapelint/tapelint

@@ -17,7 +17,7 @@ The probe tests bind to loopback and use synthetic replies. No provider key is n
 ## Installation
 
 - **Cargo** — Run `cargo install --locked --path crates/tapelint-cli`. The `tapelint` package in `bindings/cargo` installs the same command via the shared CLI entry point. Test the alias separately with `cargo install --path bindings/cargo --root target/alias`.
-- **Homebrew** — The [formula](../Formula/tapelint.rb) builds from the default branch. To test in a local tap, run `brew tap-new local/tapelint`, copy the formula into its `Formula` directory and run `brew install --HEAD local/tapelint/tapelint` followed by `brew test local/tapelint/tapelint`.
+- **Homebrew** — The [formula](../Formula/tapelint.rb) builds from the default branch. To test in a local tap, run `brew tap-new --no-git local/tapelint`, copy the formula into its `Formula` directory, then run `brew install --HEAD local/tapelint/tapelint` followed by `brew test local/tapelint/tapelint`. If Homebrew requires trust, review the formula and use `brew trust --formula local/tapelint/tapelint` before installing.
 - **Python** — Follow the [wheel instructions](../bindings/python/README.md). The Linux matrix builds both glibc and musl wheels for x86-64 and ARM64.
 - **npm** — Run `npm test --prefix bindings/npm`. The [wrapper](../bindings/npm/README.md) resolves the optional package for the host platform. To stage an example on Apple Silicon, run `node scripts/pack-npm.cjs darwin-arm64 target/release/tapelint dist` and `npm pack ./bindings/npm --pack-destination dist`.
 
