@@ -16,10 +16,10 @@
   stages: [manual]
 
 - id: tapelint-fix
-  name: tapelint (autofix JSON Schema)
-  description: Reorder causally inverted JSON Schema properties in place.
+  name: tapelint (autofix causal order)
+  description: Reorder causal fields in JSON Schema, Pydantic, DSPy, Zod and Ax in place.
   entry: tapelint check --fix
   language: system
-  types: [json]
+  types_or: [python, ts, tsx, javascript, json]
   require_serial: true
   stages: [manual]

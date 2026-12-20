@@ -282,3 +282,61 @@ fn init_scaffolds_tapelint_toml() {
 
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn check_fix_round_trips_all_source_fixtures_and_leaves_dtos_alone() {
+    let dir = std::env::temp_dir().join(format!("tapelint-source-fix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, changes) in [
+        ("pydantic_alphabetical_fail.py", 3),
+        ("zod_fail.ts", 1),
+        ("ax_signature_fail.ts", 1),
+        ("invoice_dto.json", 0),
+        ("pydantic_clean_pass.py", 0),
+        ("zod_clean.ts", 0),
+    ] {
+        let file = dir.join(name);
+        std::fs::copy(fixture(name), &file).unwrap();
+        let check = || {
+            Command::new(bin())
+                .args(["check", "--fix", "--strict", "--format", "json"])
+                .arg(&file)
+                .output()
+                .unwrap()
+        };
+        let out = check();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(
+            stderr.matches("fixed ").count(),
+            changes,
+            "{name}: {stderr}"
+        );
+        let first = std::fs::read(&file).unwrap();
+        assert_eq!(first != std::fs::read(fixture(name)).unwrap(), changes > 0);
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let rules: Vec<_> = report["reports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["issues"].as_array().unwrap())
+            .map(|i| i["rule_id"].as_str().unwrap())
+            .collect();
+        if matches!(name, "pydantic_alphabetical_fail.py" | "zod_fail.ts") {
+            assert!(rules.contains(&"TL009"), "{name}: {rules:?}");
+            assert_eq!(out.status.code(), Some(1));
+        } else if name == "ax_signature_fail.ts" {
+            assert_eq!(rules, ["TL006"]);
+            assert_eq!(out.status.code(), Some(1));
+        } else {
+            assert!(out.status.success(), "{name}: {rules:?}");
+        }
+        assert!(
+            !rules.contains(&"TL001") && !rules.contains(&"TL004"),
+            "{name}: {rules:?}"
+        );
+        let again = check();
+        assert!(again.stderr.is_empty());
+        assert_eq!(std::fs::read(&file).unwrap(), first);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

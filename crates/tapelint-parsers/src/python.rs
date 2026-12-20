@@ -554,3 +554,123 @@ pub fn parse_python_str(
         Ok(root_docs)
     }
 }
+
+// A class body runs in declaration order. Only move simple fields and literal
+// metadata. A factory, validator, or computed default can depend on earlier fields.
+fn safe_annotation(expr: &Expr) -> bool {
+    match expr {
+        Expr::Name(_) | Expr::Constant(_) => true,
+        Expr::Attribute(a) => safe_annotation(&a.value),
+        Expr::Subscript(s) => safe_annotation(&s.value) && safe_annotation(&s.slice),
+        Expr::Tuple(t) => t.elts.iter().all(safe_annotation),
+        Expr::BinOp(b) if matches!(b.op, ast::Operator::BitOr) => {
+            safe_annotation(&b.left) && safe_annotation(&b.right)
+        }
+        _ => false,
+    }
+}
+
+fn fix_class(cls: &StmtClassDef, kind: PyClassKind, editor: &mut crate::fix::Editor<'_>) {
+    let mut names = Vec::new();
+    let mut spans = Vec::new();
+    let src = editor.src;
+    let mut previous = usize::from(cls.range().start());
+    for (index, stmt) in cls.body.iter().enumerate() {
+        if index == 0 && matches!(stmt, Stmt::Expr(e) if matches!(&*e.value, Expr::Constant(_))) {
+            previous = usize::from(stmt.range().end());
+            continue;
+        }
+        let (target, value) = match stmt {
+            Stmt::AnnAssign(a) if safe_annotation(&a.annotation) => {
+                (&*a.target, a.value.as_deref())
+            }
+            Stmt::Assign(a) if kind == PyClassKind::DspySignature && a.targets.len() == 1 => {
+                (&a.targets[0], Some(&*a.value))
+            }
+            _ => return,
+        };
+        let Expr::Name(name) = target else { return };
+        if name.id.starts_with('_') || name.id.as_str() == "model_config" {
+            return;
+        }
+        let mut is_input = false;
+        match value {
+            Some(Expr::Call(c)) => {
+                let call = expr_tail_name(&c.func);
+                match (kind, call.as_deref()) {
+                    (PyClassKind::DspySignature, Some("InputField")) => is_input = true,
+                    (PyClassKind::DspySignature, Some("OutputField"))
+                    | (PyClassKind::Pydantic, Some("Field")) => {}
+                    _ => return,
+                }
+                if !matches!(&*c.func, Expr::Name(_) | Expr::Attribute(_))
+                    || !safe_annotation(&c.func)
+                    || !c.args.iter().all(|a| matches!(a, Expr::Constant(_)))
+                    || !c.keywords.iter().all(|kw| {
+                        kw.arg
+                            .as_ref()
+                            .is_some_and(|k| k.as_str() != "default_factory")
+                            && matches!(kw.value, Expr::Constant(_))
+                    })
+                {
+                    return;
+                }
+            }
+            None | Some(Expr::Constant(_)) if kind == PyClassKind::Pydantic => {}
+            _ => return,
+        }
+        let start = usize::from(stmt.range().start());
+        let end = usize::from(stmt.range().end());
+        let line_end = src[end..].find(['\r', '\n']).map_or(src.len(), |i| end + i);
+        let suffix = src[end..line_end].trim();
+        // Keep trailing comments attached. Skip ambiguous leading comments,
+        // one-line classes, semicolon suites and continued statements.
+        if (!suffix.is_empty() && !suffix.starts_with('#'))
+            || src[previous..start].contains('#')
+            || !src[previous..start].contains('\n')
+            || !src[..start]
+                .rsplit('\n')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .is_empty()
+        {
+            return;
+        }
+        previous = line_end;
+        if !is_input {
+            names.push(name.id.to_string());
+            spans.push(start..line_end);
+        }
+    }
+    editor.reorder(&names, &spans);
+}
+
+pub(crate) fn fix_python(
+    file: &str,
+    editor: &mut crate::fix::Editor<'_>,
+) -> Result<(), ParseError> {
+    let parse_module = |src: &str| {
+        parse(src, Mode::Module, file).map_err(|e| ParseError::Python {
+            file: file.to_owned(),
+            message: e.to_string(),
+        })
+    };
+    let ast::Mod::Module(module) = parse_module(editor.src)? else {
+        return Ok(());
+    };
+    let mut known = HashMap::new();
+    for stmt in &module.body {
+        if let Stmt::ClassDef(cls) = stmt
+            && let Some(kind @ (PyClassKind::Pydantic | PyClassKind::DspySignature)) =
+                classify_class(cls, &known)
+        {
+            known.insert(cls.name.to_string(), kind);
+            fix_class(cls, kind, editor);
+        }
+    }
+    if editor.changed() {
+        parse_module(editor.text())?;
+    }
+    Ok(())
+}

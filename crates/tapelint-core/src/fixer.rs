@@ -4,11 +4,13 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::config::TapelintConfig;
-use crate::model::{SchemaField, norm_key};
-use crate::rules::{collect_causal_pairs, find_causal_inversions};
+use crate::model::norm_key;
+use crate::rules::collect_causal_pairs;
 
 #[derive(Debug, Error)]
 pub enum FixError {
+    #[error("cannot safely rewrite JSON containing duplicate object keys")]
+    DuplicateKeys,
     #[error("failed to parse JSON Schema for autofix: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -71,18 +73,77 @@ fn causal_bucket(key: &str, pairs: &[(HashSet<String>, HashSet<String>)]) -> u8 
     5
 }
 
-fn props_to_fields(props: &Map<String, Value>) -> Vec<SchemaField> {
-    props
-        .keys()
-        .enumerate()
-        .map(|(i, k)| SchemaField::new(k.clone(), "unknown", i))
-        .collect()
+/// Shared by JSON and AST editors. Only change a layout when a real edge is
+/// inverted. Buckets choose between ready fields, never override dependencies.
+pub struct CausalOrder {
+    pairs: Vec<(HashSet<String>, HashSet<String>)>,
+}
+
+impl CausalOrder {
+    pub fn new(config: &TapelintConfig) -> Self {
+        Self {
+            pairs: collect_causal_pairs(config),
+        }
+    }
+
+    /// Source indices in destination order. Ambiguous names and cycles are unsafe to fix.
+    pub fn permutation(&self, keys: &[String]) -> Option<Vec<usize>> {
+        let names: Vec<_> = keys.iter().map(|key| norm_key(key)).collect();
+        if names.iter().collect::<HashSet<_>>().len() != keys.len() {
+            return None;
+        }
+        let mut edges = vec![Vec::new(); keys.len()];
+        let mut incoming = vec![0; keys.len()];
+        let mut inverted = false;
+        for (inputs, outputs) in &self.pairs {
+            for (i, name) in names
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| inputs.contains(*n))
+            {
+                if outputs.contains(name) {
+                    return None;
+                }
+                for (j, _) in names
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| outputs.contains(*n))
+                {
+                    edges[i].push(j);
+                    incoming[j] += 1;
+                    inverted |= i > j;
+                }
+            }
+        }
+        if !inverted {
+            return None;
+        }
+
+        let mut ready = std::collections::BinaryHeap::new();
+        let priority = |i: usize| std::cmp::Reverse((causal_bucket(&keys[i], &self.pairs), i));
+        for (i, &count) in incoming.iter().enumerate() {
+            if count == 0 {
+                ready.push(priority(i));
+            }
+        }
+        let mut order = Vec::with_capacity(keys.len());
+        while let Some(std::cmp::Reverse((_, i))) = ready.pop() {
+            order.push(i);
+            for &j in &edges[i] {
+                incoming[j] -= 1;
+                if incoming[j] == 0 {
+                    ready.push(priority(j));
+                }
+            }
+        }
+        (order.len() == keys.len()).then_some(order)
+    }
 }
 
 fn reorder_object_node(
     node: &mut Value,
     path: &str,
-    pairs: &[(HashSet<String>, HashSet<String>)],
+    order: &CausalOrder,
     edits: &mut Vec<String>,
 ) -> bool {
     let Some(obj) = node.as_object_mut() else {
@@ -93,51 +154,29 @@ fn reorder_object_node(
     if let Some(props_val) = obj.get_mut("properties")
         && let Some(props) = props_val.as_object_mut()
     {
-        let fields = props_to_fields(props);
-        let inversions = find_causal_inversions(&fields, pairs);
-        if !inversions.is_empty() {
-            let old_keys: Vec<String> = props.keys().cloned().collect();
-            let mut indexed: Vec<(usize, String, u8)> = old_keys
-                .iter()
-                .enumerate()
-                .map(|(i, k)| (i, k.clone(), causal_bucket(k, pairs)))
-                .collect();
-            indexed.sort_by_key(|(orig_idx, _, bucket)| (*bucket, *orig_idx));
-            let new_keys: Vec<String> = indexed.into_iter().map(|(_, k, _)| k).collect();
-
-            if new_keys != old_keys {
-                let mut reordered = Map::new();
-                for k in &new_keys {
-                    if let Some(v) = props.remove(k) {
-                        reordered.insert(k.clone(), v);
-                    }
+        let old_keys: Vec<_> = props.keys().cloned().collect();
+        if let Some(indices) = order.permutation(&old_keys) {
+            let new_keys: Vec<_> = indices.into_iter().map(|i| old_keys[i].clone()).collect();
+            let mut reordered = Map::new();
+            for k in &new_keys {
+                if let Some(v) = props.remove(k) {
+                    reordered.insert(k.clone(), v);
                 }
-                *props = reordered;
-                edits.push(format!("reordered {path}: {old_keys:?} -> {new_keys:?}"));
-                changed = true;
+            }
+            *props = reordered;
+            edits.push(format!("reordered {path}: {old_keys:?} -> {new_keys:?}"));
+            changed = true;
 
-                // Keep `required` array aligned with the new `properties` order.
-                if let Some(req_val) = obj.get_mut("required")
-                    && let Some(req_arr) = req_val.as_array_mut()
-                {
-                    let req_set: HashSet<String> = req_arr
+            // Keep `required` array aligned with the new `properties` order.
+            if let Some(req_val) = obj.get_mut("required")
+                && let Some(req_arr) = req_val.as_array_mut()
+            {
+                req_arr.sort_by_key(|v| {
+                    new_keys
                         .iter()
-                        .filter_map(|v| v.as_str().map(ToString::to_string))
-                        .collect();
-                    let mut new_req: Vec<Value> = new_keys
-                        .iter()
-                        .filter(|k| req_set.contains(*k))
-                        .map(|k| Value::String(k.clone()))
-                        .collect();
-                    for v in req_arr.iter() {
-                        if let Some(s) = v.as_str()
-                            && !new_keys.iter().any(|k| k == s)
-                        {
-                            new_req.push(Value::String(s.to_string()));
-                        }
-                    }
-                    *req_arr = new_req;
-                }
+                        .position(|k| Some(k.as_str()) == v.as_str())
+                        .unwrap_or(usize::MAX)
+                });
             }
         }
     }
@@ -152,7 +191,7 @@ fn reorder_object_node(
             } else {
                 format!("{path}.{k}")
             };
-            if reorder_object_node(v, &child_path, pairs, edits) {
+            if reorder_object_node(v, &child_path, order, edits) {
                 changed = true;
             }
         }
@@ -161,8 +200,16 @@ fn reorder_object_node(
     // Recurse into array `items`
     if let Some(items) = obj.get_mut("items") {
         let items_path = format!("{path}[]");
-        if reorder_object_node(items, &items_path, pairs, edits) {
+        if reorder_object_node(items, &items_path, order, edits) {
             changed = true;
+        }
+    }
+
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(branches) = obj.get_mut(key).and_then(Value::as_array_mut) {
+            for (i, branch) in branches.iter_mut().enumerate() {
+                changed |= reorder_object_node(branch, &format!("{path}.{key}[{i}]"), order, edits);
+            }
         }
     }
 
@@ -173,7 +220,7 @@ fn reorder_object_node(
         {
             for (k, v) in defs.iter_mut() {
                 let def_path = format!("{def_key}.{k}");
-                if reorder_object_node(v, &def_path, pairs, edits) {
+                if reorder_object_node(v, &def_path, order, edits) {
                     changed = true;
                 }
             }
@@ -183,6 +230,38 @@ fn reorder_object_node(
     changed
 }
 
+/// Opening quote offsets of object keys, in source order. Call on parsed JSON
+/// so a quote followed by a colon is unambiguously an object key.
+pub fn json_key_offsets(src: &str) -> Vec<usize> {
+    let mut offsets = Vec::new();
+    let bytes = src.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < bytes.len() {
+            let c = bytes[i];
+            i += 1;
+            if c == b'\\' {
+                i += 1;
+            } else if c == b'"' {
+                break;
+            }
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if bytes.get(i) == Some(&b':') {
+            offsets.push(start);
+        }
+    }
+    offsets
+}
+
 /// Safely reorder causally inverted object `properties` (and `required`) in a JSON Schema file
 /// while preserving all other keys and values.
 pub fn fix_json_schema_order(
@@ -190,11 +269,23 @@ pub fn fix_json_schema_order(
     config: &TapelintConfig,
 ) -> Result<FixResult, FixError> {
     let mut root: Value = serde_json::from_str(raw_json)?;
-    let pairs = collect_causal_pairs(config);
+    let order = CausalOrder::new(config);
     let mut edits = Vec::new();
-    let changed = reorder_object_node(&mut root, "$", &pairs, &mut edits);
+    let schema = match root
+        .get_mut("json_schema")
+        .and_then(|s| s.get_mut("schema"))
+    {
+        Some(inner) => inner,
+        None => &mut root,
+    };
+    let changed = reorder_object_node(schema, "$", &order, &mut edits);
     let fixed_json = if changed {
         let mut s = serde_json::to_string_pretty(&root)?;
+        // A map silently drops duplicates during parsing. A permutation may
+        // change order and whitespace, but never the number of keys.
+        if json_key_offsets(raw_json).len() != json_key_offsets(&s).len() {
+            return Err(FixError::DuplicateKeys);
+        }
         s.push('\n');
         s
     } else {

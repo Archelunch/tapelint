@@ -9,10 +9,10 @@ use ignore::WalkBuilder;
 use rayon::prelude::*;
 use serde_json::Value;
 use tapelint_core::{
-    BudgetTarget, LintReport, TapelintConfig, compute_reserve_budget, fix_json_schema_order,
-    format_json, format_sarif, format_text, lint_document_with_config,
+    BudgetTarget, LintReport, TapelintConfig, compute_reserve_budget, format_json, format_sarif,
+    format_text, lint_document_with_config,
 };
-use tapelint_parsers::{SourceKind, parse_file};
+use tapelint_parsers::{SourceKind, fix_source, parse_file};
 use tapelint_probe::{
     KeyOrderProbeReport, LoadProbeReport, ProbeConfig, StarvationProbeReport, run_all_probes,
     run_key_order_probe, run_load_probe, run_starvation_probe,
@@ -66,7 +66,7 @@ enum Commands {
         #[arg(long)]
         strict: bool,
 
-        /// Safely autofix causally inverted key order in JSON Schema files in-place.
+        /// Reorder causal fields in JSON Schema, Pydantic, DSPy, Zod and Ax in place.
         #[arg(long)]
         fix: bool,
 
@@ -235,29 +235,30 @@ fn run_check(
         return ExitCode::SUCCESS;
     }
 
+    let mut fix_failed = false;
     if fix {
         for file in &files {
-            if SourceKind::from_path(file) == Some(SourceKind::Json) {
-                match std::fs::read_to_string(file) {
-                    Ok(raw) => match fix_json_schema_order(&raw, &config) {
-                        Ok(res) if res.changed => {
-                            if let Err(e) = std::fs::write(file, &res.fixed_json) {
-                                eprintln!("error: failed to write fixed {}: {e}", file.display());
-                                return ExitCode::from(1);
-                            }
-                            for edit in &res.edits {
-                                eprintln!("fixed {}: {edit}", file.display());
-                            }
-                        }
-                        Ok(_) => {}
-                        Err(e) => {
-                            eprintln!("warning: could not autofix {}: {e}", file.display());
-                        }
-                    },
-                    Err(e) => {
-                        eprintln!("error: failed to read {}: {e}", file.display());
+            let raw = match std::fs::read_to_string(file) {
+                Ok(raw) => raw,
+                Err(e) => {
+                    eprintln!("error: failed to read {}: {e}", file.display());
+                    return ExitCode::from(1);
+                }
+            };
+            match fix_source(file, &raw, &config) {
+                Ok(res) if !res.edits.is_empty() => {
+                    if let Err(e) = std::fs::write(file, res.text) {
+                        eprintln!("error: failed to write fixed {}: {e}", file.display());
                         return ExitCode::from(1);
                     }
+                    for edit in res.edits {
+                        eprintln!("fixed {}: {edit}", file.display());
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    fix_failed = true;
+                    eprintln!("error: could not autofix {}: {e}", file.display());
                 }
             }
         }
@@ -298,7 +299,8 @@ fn run_check(
         println!();
     }
 
-    let all_passed = parse_errors.is_empty() && reports.iter().all(|r| r.passed(strict));
+    let all_passed =
+        !fix_failed && parse_errors.is_empty() && reports.iter().all(|r| r.passed(strict));
     if all_passed {
         ExitCode::SUCCESS
     } else {

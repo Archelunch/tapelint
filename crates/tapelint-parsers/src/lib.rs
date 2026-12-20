@@ -1,5 +1,7 @@
 //! Zero-code-execution Rust AST parsers for JSON Schema, Python, and TypeScript/JavaScript.
 
+mod fix;
+pub use fix::{SourceFix, fix_source};
 pub mod json_schema;
 pub mod python;
 pub mod span;
@@ -56,12 +58,20 @@ pub fn parse_file(
     path: &Path,
     extra_instructions: &str,
 ) -> Result<Vec<SchemaDocument>, ParseError> {
-    let kind = SourceKind::from_path(path)
-        .ok_or_else(|| ParseError::UnsupportedExtension(path.to_path_buf()))?;
     let content = std::fs::read_to_string(path).map_err(|source| ParseError::Io {
         path: path.to_path_buf(),
         source,
     })?;
+    parse_source(path, &content, extra_instructions)
+}
+
+pub fn parse_source(
+    path: &Path,
+    content: &str,
+    extra_instructions: &str,
+) -> Result<Vec<SchemaDocument>, ParseError> {
+    let kind = SourceKind::from_path(path)
+        .ok_or_else(|| ParseError::UnsupportedExtension(path.to_path_buf()))?;
     let file_str = path.to_string_lossy();
     let stem = path
         .file_stem()
@@ -69,11 +79,11 @@ pub fn parse_file(
         .unwrap_or("Schema");
     match kind {
         SourceKind::Json => {
-            parse_json_schema_str(&content, Some(&file_str), stem, extra_instructions)
+            parse_json_schema_str(content, Some(&file_str), stem, extra_instructions)
         }
-        SourceKind::Python => parse_python_str(&content, Some(&file_str), extra_instructions),
+        SourceKind::Python => parse_python_str(content, Some(&file_str), extra_instructions),
         SourceKind::TypeScript => {
-            parse_typescript_str(&content, Some(&file_str), extra_instructions)
+            parse_typescript_str(content, Some(&file_str), extra_instructions)
         }
     }
 }

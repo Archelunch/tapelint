@@ -311,59 +311,71 @@ fn is_top_level_zod_object(expr: &Expression<'_>) -> bool {
     false
 }
 
+/// Ranges in the original signature. Commas and arrows inside descriptions
+/// are data. Refuse ambiguous or incomplete syntax when editing a literal.
+fn ax_output_ranges(sig: &str) -> Option<Vec<std::ops::Range<usize>>> {
+    let mut parts = Vec::new();
+    let mut start = None;
+    let mut quote = None;
+    let mut stack = Vec::new();
+    let mut escaped = false;
+    let mut add_part = |start: usize, end: usize| {
+        let raw = &sig[start..end];
+        let field = raw.trim();
+        if field.is_empty() {
+            return None;
+        }
+        let offset = end - raw.trim_start().len();
+        parts.push(offset..offset + field.len());
+        Some(())
+    };
+    for (i, ch) in sig.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            '(' => stack.push(')'),
+            '[' => stack.push(']'),
+            '{' => stack.push('}'),
+            ')' | ']' | '}' if stack.pop() != Some(ch) => return None,
+            '-' if stack.is_empty() && sig[i..].starts_with("->") => {
+                if start.is_some() {
+                    return None;
+                }
+                start = Some(i + 2);
+            }
+            ',' if stack.is_empty() && start.is_some() => {
+                add_part(start?, i)?;
+                start = Some(i + 1);
+            }
+            _ => {}
+        }
+    }
+    if escaped || quote.is_some() || !stack.is_empty() {
+        return None;
+    }
+    add_part(start?, sig.len())?;
+    Some(parts)
+}
+
 /// Parse `@ax-llm/ax` signature string like:
 /// `"question:string -> steps:json \"step-by-step trace\", final_answer:number \"final result\""`
 fn parse_ax_signature_str(sig: &str, default_name: &str, span: SourceSpan) -> Option<RawTsSchema> {
-    let (_, rhs) = sig.split_once("->")?;
-    let rhs = rhs.trim();
-    if rhs.is_empty() {
-        return None;
-    }
-
-    // Split output fields by top-level commas (ignoring commas inside quotes or brackets/braces).
-    let mut parts = Vec::new();
-    let mut cur = String::new();
-    let mut in_quote: Option<char> = None;
-    let mut depth = 0usize;
-    for ch in rhs.chars() {
-        match in_quote {
-            Some(q) => {
-                cur.push(ch);
-                if ch == q {
-                    in_quote = None;
-                }
-            }
-            None => match ch {
-                '"' | '\'' => {
-                    in_quote = Some(ch);
-                    cur.push(ch);
-                }
-                '(' | '[' | '{' => {
-                    depth += 1;
-                    cur.push(ch);
-                }
-                ')' | ']' | '}' => {
-                    depth = depth.saturating_sub(1);
-                    cur.push(ch);
-                }
-                ',' if depth == 0 => {
-                    let trimmed = cur.trim();
-                    if !trimmed.is_empty() {
-                        parts.push(trimmed.to_string());
-                    }
-                    cur.clear();
-                }
-                _ => cur.push(ch),
-            },
-        }
-    }
-    let trimmed = cur.trim();
-    if !trimmed.is_empty() {
-        parts.push(trimmed.to_string());
-    }
-
     let mut fields = Vec::new();
-    for part in parts {
+    for range in ax_output_ranges(sig)? {
+        let part = &sig[range];
         // Optional trailing description in quotes: `fieldName?:type "description"`
         let (head, desc) = if let Some(q_idx) = part.find(['"', '\'']) {
             let head = part[..q_idx].trim();
@@ -379,7 +391,7 @@ fn parse_ax_signature_str(sig: &str, default_name: &str, span: SourceSpan) -> Op
                 .unwrap_or(raw_desc);
             (head, unquoted.to_string())
         } else {
-            (part.as_str(), String::new())
+            (part, String::new())
         };
 
         let (raw_name, raw_ty) = match head.split_once(':') {
@@ -840,4 +852,193 @@ pub fn parse_typescript_str(
     } else {
         Ok(root_docs)
     }
+}
+
+fn fix_ax_literal(expr: &Expression<'_>, editor: &mut crate::fix::Editor<'_>) {
+    let expr = unwrap_ts_expr(expr);
+    let Some(sig) = string_literal_value(expr) else {
+        return;
+    };
+    let start = expr.span().start as usize + 1;
+    let end = expr.span().end as usize - 1;
+    // Cooked offsets are only source offsets for a verbatim literal.
+    if editor.src.get(start..end) != Some(sig.as_str()) {
+        return;
+    }
+    let Some(mut ranges) = ax_output_ranges(&sig) else {
+        return;
+    };
+    let Some(schema) = parse_ax_signature_str(
+        &sig,
+        "",
+        SourceSpan {
+            file: None,
+            line: 1,
+            col: 1,
+        },
+    ) else {
+        return;
+    };
+    if schema.fields.len() != ranges.len() {
+        return;
+    }
+    for r in &mut ranges {
+        r.start += start;
+        r.end += start;
+    }
+    let keys: Vec<_> = schema.fields.into_iter().map(|f| f.name).collect();
+    editor.reorder(&keys, &ranges);
+}
+
+// Visit nested objects before their containers. Dynamic property keys, spreads,
+// arbitrary calls and comments between members make the parent unsafe to move.
+fn visit_zod(expr: &Expression<'_>, editor: &mut crate::fix::Editor<'_>) -> bool {
+    match unwrap_ts_expr(expr) {
+        Expression::Identifier(_)
+        | Expression::StringLiteral(_)
+        | Expression::NumericLiteral(_)
+        | Expression::BooleanLiteral(_)
+        | Expression::NullLiteral(_) => true,
+        Expression::CallExpression(call) => {
+            let Expression::StaticMemberExpression(member) = unwrap_ts_expr(&call.callee) else {
+                return false;
+            };
+            let root = is_zod_root(unwrap_ts_expr(&member.object));
+            if !root
+                && !matches!(
+                    unwrap_ts_expr(&member.object),
+                    Expression::CallExpression(_)
+                )
+            {
+                return false;
+            }
+            let mut safe = root || visit_zod(&member.object, editor);
+            for (i, arg) in call.arguments.iter().enumerate() {
+                let Some(inner) = arg.as_expression() else {
+                    return false;
+                };
+                if root
+                    && i == 0
+                    && matches!(member.property.name.as_str(), "object" | "strictObject")
+                    && let Expression::ObjectExpression(obj) = unwrap_ts_expr(inner)
+                {
+                    safe &= fix_zod_object(obj, editor);
+                } else {
+                    safe &= visit_zod(inner, editor);
+                }
+            }
+            safe
+        }
+        _ => false,
+    }
+}
+
+fn fix_zod_object(obj: &ObjectExpression<'_>, editor: &mut crate::fix::Editor<'_>) -> bool {
+    let mut names = Vec::new();
+    let mut ranges = Vec::new();
+    let mut cursor = obj.span.start as usize + 1;
+    let mut safe = true;
+    for prop in &obj.properties {
+        let ObjectPropertyKind::ObjectProperty(p) = prop else {
+            return false;
+        };
+        let Some(key) = prop_key_name(&p.key) else {
+            return false;
+        };
+        if p.computed || p.method || p.shorthand || key.parse::<u32>().is_ok() || key == "__proto__"
+        {
+            return false;
+        }
+        let range = p.span.start as usize..p.span.end as usize;
+        let gap = editor.src[cursor..range.start].trim();
+        safe &= gap == if names.is_empty() { "" } else { "," };
+        safe &= visit_zod(&p.value, editor);
+        cursor = range.end;
+        names.push(key);
+        ranges.push(range);
+    }
+    safe &= matches!(
+        editor.src[cursor..obj.span.end as usize - 1].trim(),
+        "" | ","
+    );
+    if safe {
+        editor.reorder(&names, &ranges);
+    }
+    safe
+}
+
+fn fix_expression(expr: &Expression<'_>, editor: &mut crate::fix::Editor<'_>) {
+    let expr = unwrap_ts_expr(expr);
+    if is_top_level_zod_object(expr) {
+        visit_zod(expr, editor);
+        return;
+    }
+    let args = match expr {
+        Expression::CallExpression(c)
+            if matches!(unwrap_ts_expr(&c.callee),
+            Expression::Identifier(id) if matches!(id.name.as_str(), "ax" | "AxGen" | "axGen")) =>
+        {
+            &c.arguments
+        }
+        Expression::NewExpression(c)
+            if matches!(unwrap_ts_expr(&c.callee),
+            Expression::Identifier(id) if matches!(id.name.as_str(), "AxGen" | "AxSignature")) =>
+        {
+            &c.arguments
+        }
+        _ => return,
+    };
+    if let Some(first) = args.first().and_then(Argument::as_expression) {
+        fix_ax_literal(first, editor);
+    }
+}
+
+pub(crate) fn fix_typescript(
+    file: &str,
+    editor: &mut crate::fix::Editor<'_>,
+) -> Result<(), ParseError> {
+    let source_type = SourceType::from_path(file).unwrap_or_else(|_| SourceType::ts());
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, editor.src, source_type).parse();
+    let fail = || ParseError::TypeScript {
+        file: file.to_owned(),
+        message: "cannot safely edit source with syntax errors".to_owned(),
+    };
+    if parsed.panicked || !parsed.errors.is_empty() {
+        return Err(fail());
+    }
+    for stmt in &parsed.program.body {
+        let vars = match stmt {
+            Statement::VariableDeclaration(v) => v,
+            Statement::ExportNamedDeclaration(exp) => {
+                let Some(Declaration::VariableDeclaration(v)) = &exp.declaration else {
+                    continue;
+                };
+                v
+            }
+            Statement::ExportDefaultDeclaration(exp) => {
+                if let Some(expr) = exp.declaration.as_expression() {
+                    fix_expression(expr, editor);
+                }
+                continue;
+            }
+            Statement::ExpressionStatement(es) => {
+                fix_expression(&es.expression, editor);
+                continue;
+            }
+            _ => continue,
+        };
+        for decl in &vars.declarations {
+            if let Some(init) = &decl.init {
+                fix_expression(init, editor);
+            }
+        }
+    }
+    if editor.changed() {
+        let check = Parser::new(&allocator, editor.text(), source_type).parse();
+        if check.panicked || !check.errors.is_empty() {
+            return Err(fail());
+        }
+    }
+    Ok(())
 }

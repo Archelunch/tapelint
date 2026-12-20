@@ -1174,12 +1174,25 @@ fn check_tl009_hard_constraints_on_reasoning(doc: &SchemaDocument) -> Vec<LintIs
     issues
 }
 
+/// Resolve a document-local JSON Pointer without fetching or guessing external schemas.
+pub fn local_ref<'a>(
+    root: &'a serde_json::Value,
+    reference: &str,
+) -> Option<&'a serde_json::Value> {
+    root.pointer(reference.strip_prefix('#')?)
+}
+
 fn walk_json_depth_and_hazards(
     node: &serde_json::Value,
     depth: usize,
     seen_refs: &HashSet<String>,
-    defs: &serde_json::Map<String, serde_json::Value>,
+    root: &serde_json::Value,
+    remaining: &mut usize,
 ) -> (usize, Vec<String>) {
+    if *remaining == 0 || depth + seen_refs.len() >= 64 {
+        return (depth, vec!["schema expansion limit reached".into()]);
+    }
+    *remaining -= 1;
     let Some(obj) = node.as_object() else {
         return (depth, Vec::new());
     };
@@ -1216,11 +1229,11 @@ fn walk_json_depth_and_hazards(
             hazards.push(format!("recursive $ref ({ref_str})"));
             return (max_d + 1, hazards);
         }
-        let ref_key = ref_str.rsplit('/').next().unwrap_or(ref_str);
-        if let Some(target) = defs.get(ref_key) {
+        if let Some(target) = local_ref(root, ref_str) {
             let mut next_seen = seen_refs.clone();
             next_seen.insert(ref_str.to_string());
-            let (sub_d, mut sub_h) = walk_json_depth_and_hazards(target, depth, &next_seen, defs);
+            let (sub_d, mut sub_h) =
+                walk_json_depth_and_hazards(target, depth, &next_seen, root, remaining);
             hazards.append(&mut sub_h);
             return (max_d.max(sub_d), hazards);
         }
@@ -1228,7 +1241,8 @@ fn walk_json_depth_and_hazards(
 
     if let Some(props) = obj.get("properties").and_then(|v| v.as_object()) {
         for child in props.values() {
-            let (sub_d, mut sub_h) = walk_json_depth_and_hazards(child, depth + 1, seen_refs, defs);
+            let (sub_d, mut sub_h) =
+                walk_json_depth_and_hazards(child, depth + 1, seen_refs, root, remaining);
             max_d = max_d.max(sub_d);
             hazards.append(&mut sub_h);
         }
@@ -1237,11 +1251,22 @@ fn walk_json_depth_and_hazards(
     if let Some(items) = obj.get("items")
         && items.is_object()
     {
-        let (sub_d, mut sub_h) = walk_json_depth_and_hazards(items, depth + 1, seen_refs, defs);
+        let (sub_d, mut sub_h) =
+            walk_json_depth_and_hazards(items, depth + 1, seen_refs, root, remaining);
         max_d = max_d.max(sub_d);
         hazards.append(&mut sub_h);
     }
 
+    for key in ["anyOf", "oneOf", "allOf"] {
+        if let Some(branches) = obj.get(key).and_then(|v| v.as_array()) {
+            for branch in branches {
+                let (sub_d, mut sub_h) =
+                    walk_json_depth_and_hazards(branch, depth, seen_refs, root, remaining);
+                max_d = max_d.max(sub_d);
+                hazards.append(&mut sub_h);
+            }
+        }
+    }
     (max_d, hazards)
 }
 
@@ -1264,13 +1289,7 @@ fn tree_field_depth(fields: &[SchemaField], current_depth: usize) -> usize {
 
 fn check_tl010_decoder_hazards(doc: &SchemaDocument) -> Vec<LintIssue> {
     let (max_depth, raw_hazards) = if let Some(raw) = doc.raw_json_schema.as_ref() {
-        let defs = raw
-            .get("$defs")
-            .or_else(|| raw.get("definitions"))
-            .and_then(|v| v.as_object())
-            .cloned()
-            .unwrap_or_default();
-        walk_json_depth_and_hazards(raw, 0, &HashSet::new(), &defs)
+        walk_json_depth_and_hazards(raw, 0, &HashSet::new(), raw, &mut 100_000)
     } else {
         // Compute depth + union hazards from AST-extracted fields for Python/TS schemas.
         let mut hazards = Vec::new();

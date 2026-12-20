@@ -6,6 +6,7 @@ use tapelint_core::{FieldRole, SchemaDocument, SchemaField, SourceSpan, infer_ro
 
 use crate::ParseError;
 use crate::span::LineIndex;
+use tapelint_core::rules::local_ref;
 
 const CONSTRAINT_KEYS: &[&str] = &[
     "maxLength",
@@ -91,7 +92,7 @@ fn unwrap_nullable(prop: &Value) -> &Value {
 
 fn resolve_ref<'a>(
     prop: &'a Value,
-    defs: &'a Map<String, Value>,
+    root: &'a Value,
     seen_refs: &HashSet<String>,
 ) -> (&'a Value, HashSet<String>, bool) {
     let mut cur = unwrap_nullable(prop);
@@ -101,11 +102,10 @@ fn resolve_ref<'a>(
         .and_then(|o| o.get("$ref"))
         .and_then(|v| v.as_str())
     {
-        if refs.contains(ref_str) {
+        if refs.len() >= 64 || refs.contains(ref_str) {
             return (cur, refs, true);
         }
-        let ref_key = ref_str.rsplit('/').next().unwrap_or(ref_str);
-        let Some(target) = defs.get(ref_key) else {
+        let Some(target) = local_ref(root, ref_str) else {
             break;
         };
         refs.insert(ref_str.to_string());
@@ -116,11 +116,11 @@ fn resolve_ref<'a>(
 
 fn extract_constraints(
     prop: &Value,
-    defs: &Map<String, Value>,
+    root: &Value,
     seen_refs: &HashSet<String>,
 ) -> IndexMap<String, Value> {
     let mut out = IndexMap::new();
-    let (resolved, _, is_cycle) = resolve_ref(prop, defs, seen_refs);
+    let (resolved, _, is_cycle) = resolve_ref(prop, root, seen_refs);
     if !is_cycle
         && !std::ptr::eq(resolved, prop)
         && let Some(obj) = resolved.as_object()
@@ -143,10 +143,10 @@ fn extract_constraints(
 
 fn extract_nested_properties<'a>(
     prop: &'a Value,
-    defs: &'a Map<String, Value>,
+    root: &'a Value,
     seen_refs: &HashSet<String>,
 ) -> (Option<&'a Map<String, Value>>, bool, HashSet<String>) {
-    let (resolved, next_refs, is_cycle) = resolve_ref(prop, defs, seen_refs);
+    let (resolved, next_refs, is_cycle) = resolve_ref(prop, root, seen_refs);
     if is_cycle {
         return (None, false, next_refs);
     }
@@ -156,7 +156,7 @@ fn extract_nested_properties<'a>(
     if obj.get("type").and_then(|v| v.as_str()) == Some("array")
         && let Some(items) = obj.get("items")
     {
-        let (item_node, item_refs, item_cycle) = resolve_ref(items, defs, &next_refs);
+        let (item_node, item_refs, item_cycle) = resolve_ref(items, root, &next_refs);
         if !item_cycle
             && let Some(props) = item_node
                 .as_object()
@@ -173,55 +173,56 @@ fn extract_nested_properties<'a>(
     (None, false, next_refs)
 }
 
-/// Scan raw JSON text for `"key":` occurrences so we can report accurate `file:line:col` spans.
-fn collect_json_key_spans(src: &str, file: Option<&str>) -> HashMap<String, Vec<SourceSpan>> {
-    let idx = LineIndex::new(src);
-    let mut map: HashMap<String, Vec<SourceSpan>> = HashMap::new();
-    let bytes = src.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            let start = i;
-            i += 1;
-            let mut key = String::new();
-            let mut escaped = false;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if escaped {
-                    key.push(c as char);
-                    escaped = false;
-                } else if c == b'\\' {
-                    escaped = true;
-                } else if c == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    key.push(c as char);
+/// Index each property by the address of its value in the immutable parse
+/// tree. A shared definition must map to the same location on every visit.
+fn collect_json_key_spans(
+    src: &str,
+    file: Option<&str>,
+    value: &Value,
+) -> HashMap<*const Value, SourceSpan> {
+    fn visit(value: &Value, out: &mut Vec<*const Value>) {
+        match value {
+            Value::Object(map) => {
+                for child in map.values() {
+                    out.push(child);
+                    visit(child, out);
                 }
-                i += 1;
             }
-            // Skip whitespace and check if followed by `:`
-            let mut j = i;
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
+            Value::Array(items) => {
+                for item in items {
+                    visit(item, out);
+                }
             }
-            if j < bytes.len() && bytes[j] == b':' {
-                map.entry(key).or_default().push(idx.span(file, start));
-            }
-        } else {
-            i += 1;
+            _ => {}
         }
+    }
+    let idx = LineIndex::new(src);
+    let mut values = Vec::new();
+    visit(value, &mut values);
+    let mut values = values.into_iter();
+    let mut map = HashMap::new();
+    for start in tapelint_core::fixer::json_key_offsets(src) {
+        let Some(value) = values.next() else {
+            // Duplicate JSON keys make source positions ambiguous.
+            return HashMap::new();
+        };
+        map.insert(value, idx.span(file, start));
     }
     map
 }
 
 fn build_fields_from_properties(
     props: &Map<String, Value>,
-    defs: &Map<String, Value>,
+    root: &Value,
     seen_refs: &HashSet<String>,
-    key_spans: &HashMap<String, Vec<SourceSpan>>,
-    key_cursors: &mut HashMap<String, usize>,
-) -> Vec<SchemaField> {
+    key_spans: &HashMap<*const Value, SourceSpan>,
+    remaining: &mut usize,
+    depth: usize,
+) -> Option<Vec<SchemaField>> {
+    if depth >= 64 {
+        return None;
+    }
+    *remaining = remaining.checked_sub(props.len())?;
     let mut fields = Vec::with_capacity(props.len());
     for (idx, (fname, prop)) in props.iter().enumerate() {
         let explicit_role = prop
@@ -230,9 +231,9 @@ fn build_fields_from_properties(
             .and_then(|v| v.as_str());
         let type_expr = infer_type_expr(prop);
         let (nested_props, nested_is_array, next_refs) =
-            extract_nested_properties(prop, defs, seen_refs);
+            extract_nested_properties(prop, root, seen_refs);
         let children = if let Some(nprops) = nested_props {
-            build_fields_from_properties(nprops, defs, &next_refs, key_spans, key_cursors)
+            build_fields_from_properties(nprops, root, &next_refs, key_spans, remaining, depth + 1)?
         } else {
             Vec::new()
         };
@@ -243,12 +244,7 @@ fn build_fields_from_properties(
             .unwrap_or("")
             .to_string();
 
-        let span = key_spans.get(fname).and_then(|spans| {
-            let cursor = key_cursors.entry(fname.clone()).or_insert(0);
-            let s = spans.get(*cursor).or_else(|| spans.first()).cloned();
-            *cursor += 1;
-            s
-        });
+        let span = key_spans.get(&std::ptr::from_ref(prop)).cloned();
 
         fields.push(SchemaField {
             name: fname.clone(),
@@ -256,13 +252,13 @@ fn build_fields_from_properties(
             description,
             role: infer_role(fname, explicit_role, &type_expr),
             position: idx,
-            constraints: extract_constraints(prop, defs, seen_refs),
+            constraints: extract_constraints(prop, root, seen_refs),
             children,
             nested_is_array,
             span,
         });
     }
-    fields
+    Some(fields)
 }
 
 fn parse_step_list_doc(
@@ -427,25 +423,23 @@ pub fn parse_json_schema_str(
         )]);
     }
 
-    let Some(props) = obj.get("properties").and_then(|v| v.as_object()) else {
-        // Non-schema JSON file (e.g. package.json, tsconfig.json) — skip cleanly.
+    let (resolved, refs, cycle) = resolve_ref(effective, effective, &HashSet::new());
+    let fields = if cycle {
+        Vec::new()
+    } else if let Some(props) = resolved.get("properties").and_then(Value::as_object) {
+        let key_spans = collect_json_key_spans(src, file, &value);
+        build_fields_from_properties(props, effective, &refs, &key_spans, &mut 50_000, 0)
+            .ok_or_else(|| ParseError::Json {
+                file: file.unwrap_or("<memory>").to_owned(),
+                message: "schema expansion exceeds 64 levels or 50000 fields".to_owned(),
+            })?
+    } else {
         return Ok(Vec::new());
     };
 
-    let defs = obj
-        .get("$defs")
-        .or_else(|| obj.get("definitions"))
-        .and_then(|v| v.as_object())
-        .cloned()
-        .unwrap_or_default();
-
-    let key_spans = collect_json_key_spans(src, file);
-    let mut key_cursors = HashMap::new();
-    let fields =
-        build_fields_from_properties(props, &defs, &HashSet::new(), &key_spans, &mut key_cursors);
-
     let name = obj
         .get("title")
+        .or_else(|| resolved.get("title"))
         .and_then(|v| v.as_str())
         .unwrap_or(default_name)
         .to_string();
