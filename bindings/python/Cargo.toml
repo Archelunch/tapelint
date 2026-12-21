@@ -10,15 +10,16 @@ name = "_native"
 crate-type = ["cdylib"]
 
 [features]
-python = ["dep:tapelint-probe", "dep:tokio", "dep:pyo3", "dep:pyo3-build-config", "dep:tapelint-cli"]
-node = ["dep:tapelint-probe", "dep:tokio", "dep:napi", "dep:napi-derive", "dep:napi-build"]
+runtime = ["dep:tapelint-eval", "dep:serde_json", "dep:tapelint-probe", "dep:tokio"]
+python = ["runtime", "dep:pyo3", "dep:pyo3-build-config", "dep:tapelint-cli"]
+node = ["runtime", "dep:napi", "dep:napi-derive", "dep:napi-build"]
 
 [dependencies]
 tapelint-probe = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
-tapelint-eval.workspace = true
+tapelint-eval = { workspace = true, optional = true }
 tapelint-cli = { path = "../../crates/tapelint-cli", optional = true }
-serde_json.workspace = true
+serde_json = { workspace = true, optional = true }
 pyo3 = { version = "0.23.5", features = ["extension-module", "abi3-py39"], optional = true }
 napi = { version = "2", default-features = false, features = ["napi6"], optional = true }
 napi-derive = { version = "2", optional = true }

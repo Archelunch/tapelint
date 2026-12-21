@@ -126,7 +126,7 @@ pub fn parse(text: &str) -> Result<Value, &'static str> {
     let mut quoted = false;
     let mut escaped = false;
     let mut start = None;
-    for (i, c) in text.bytes().chain([b' ']).enumerate() {
+    for (i, c) in text.bytes().chain(std::iter::once(b' ')).enumerate() {
         if escaped {
             escaped = false;
             continue;

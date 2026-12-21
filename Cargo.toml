@@ -16,11 +16,9 @@ rust-version = "1.93"
 license = "MIT"
 authors = ["Mikhail Pavlukhin <michael@pavlukhinlab.com>"]
 repository = "https://github.com/Archelunch/tapelint"
-homepage = "https://github.com/Archelunch/tapelint"
 readme = "README.md"
 keywords = ["llm", "json-schema", "structured-outputs", "linter", "mcp"]
 categories = ["development-tools", "command-line-utilities", "parsing"]
-description = "Evaluate saved LLM replies, compare regressions, trace JSON field order and lint structured output schemas."
 
 [workspace.dependencies]
 tapelint-eval = { path = "crates/tapelint-eval", version = "0.2.0" }

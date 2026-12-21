@@ -151,6 +151,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      # Keep the output directory writable when Linux wheels are built as root in Docker.
+      - name: Prepare wheel output directory
+        shell: bash
+        run: mkdir -p wheels
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: bindings/python
