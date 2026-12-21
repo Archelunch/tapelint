@@ -2,14 +2,21 @@ mod support;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
-fn call(name: &str, args: Value) -> Value {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_tapelint"))
-        .arg("mcp")
+
+fn mcp() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tapelint"));
+    cmd.arg("mcp")
         .env_clear()
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(Stdio::piped());
+    // Winsock needs SystemRoot to load its providers in an isolated child.
+    #[cfg(windows)]
+    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    cmd
+}
+
+fn call(name: &str, args: Value) -> Value {
+    let mut p = mcp().spawn().unwrap();
     writeln!(p.stdin.take().unwrap(),"{}",json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).unwrap();
     serde_json::from_slice(&p.wait_with_output().unwrap().stdout).unwrap()
 }
@@ -342,13 +349,9 @@ fn approved_calls(
     token: &str,
     calls: impl IntoIterator<Item = (&'static str, Value)>,
 ) -> Vec<Value> {
-    let mut p = Command::new(env!("CARGO_BIN_EXE_tapelint"))
-        .arg("mcp")
-        .env_clear()
+    let mut p = mcp()
         .env("TAPELINT_MCP_APPROVAL", token)
         .env("OPENROUTER_API_KEY", "do-not-forward")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let mut input = p.stdin.take().unwrap();
@@ -389,7 +392,7 @@ fn capability_detection_returns_observations_without_server_data() {
             ),
         ];
         for (method, reply) in fixtures {
-            let (mut socket, _) = listener.accept().unwrap();
+            let mut socket = support::accept(&listener);
             let mut request = BufReader::new(&socket);
             let mut lines = request.by_ref().lines().map(Result::unwrap);
             assert!(lines.next().unwrap().starts_with(method));

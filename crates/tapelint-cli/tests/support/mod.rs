@@ -1,4 +1,27 @@
 use std::io::Write;
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+pub fn accept(listener: &TcpListener) -> TcpStream {
+    let timeout = Duration::from_secs(15);
+    let deadline = Instant::now() + timeout;
+    listener.set_nonblocking(true).unwrap();
+    loop {
+        match listener.accept() {
+            Ok((socket, _)) => {
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(timeout)).unwrap();
+                socket.set_write_timeout(Some(timeout)).unwrap();
+                return socket;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "missing mock provider request");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => panic!("mock provider accept failed: {e}"),
+        }
+    }
+}
 
 pub fn mock_provider(
     count: usize,
@@ -6,12 +29,12 @@ pub fn mock_provider(
     check: fn(serde_json::Value),
 ) -> (String, std::thread::JoinHandle<()>) {
     use std::io::{BufRead, BufReader, Read};
-    use std::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
-        for mut socket in listener.incoming().flatten().take(count) {
+        for _ in 0..count {
+            let mut socket = accept(&listener);
             let mut reader = BufReader::new(&socket);
             let mut length = 0;
             loop {
