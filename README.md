@@ -30,9 +30,9 @@ Already have the CLI? Run `tapelint audit --demo` anywhere for a self-contained 
 
 ## What we found on OpenRouter
 
-[Read the investigation](docs/provider-audit/README.md) · [Save the interactive article](https://github.com/Archelunch/tapelint/raw/refs/heads/main/docs/provider-audit/index.html) · [Filter all 258 listings](docs/provider-audit/routes.csv)
+[Read the interactive investigation](https://pavlukhinlab.com/tapelint/provider-audit/) · [Findings and methods](docs/provider-audit/README.md) · [Filter all 258 listings](docs/provider-audit/routes.csv)
 
-Open [`docs/provider-audit/index.html`](docs/provider-audit/index.html) locally to look up a route, inspect the original field order and compare answers case by case.
+Look up a route, inspect field order and compare answers case by case. For offline use, open [`docs/provider-audit/index.html`](docs/provider-audit/index.html) from a checkout.
 
 Our December 2026 snapshot covered **20 models and 65 provider names**. A route pairs a model with a requested endpoint tag. We tried all 253 active routes, sending strict schemas to 237 and prompt-only checks to 16. At least one reply matched the requested model and provider on 245 routes across 63 providers.
 

@@ -1,0 +1,48 @@
+name: Provider audit site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/provider-audit/**"
+      - "docs/pages/index.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage the public article and data
+        run: |
+          mkdir -p _site/provider-audit/payouts
+          cp docs/pages/index.html _site/
+          cp docs/provider-audit/{index.html,cover.png,routes.csv} _site/provider-audit/
+          cp docs/provider-audit/payouts/{primeintellect,inworld,modal}.jsonl _site/provider-audit/payouts/
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://pavlukhinlab.com/tapelint/provider-audit/
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

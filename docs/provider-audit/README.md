@@ -1,10 +1,10 @@
 # How OpenRouter endpoints handled field order
 
-[![Two detectives examine the positions of final_answer and steps](cover.png)](index.html)
+[![Two detectives examine the positions of final_answer and steps](cover.png)](https://pavlukhinlab.com/tapelint/provider-audit/)
 
 **19–21 December 2026 · Michael Pavlukhin**
 
-[Interactive article](index.html) · [Route data](routes.csv) · [Replay the payouts](payouts/) · [Run a new audit](../audit.md)
+[Interactive article](https://pavlukhinlab.com/tapelint/provider-audit/) · [Route data](routes.csv) · [Replay the payouts](payouts/) · [Run a new audit](../audit.md)
 
 Open `docs/provider-audit/index.html` in a browser from a checkout, or [save the standalone HTML file](https://github.com/Archelunch/tapelint/raw/refs/heads/main/docs/provider-audit/index.html) and open it locally. You can search by provider, inspect each control, compare prompts and responses, and export CSV or JSONL. The page runs offline.
 
