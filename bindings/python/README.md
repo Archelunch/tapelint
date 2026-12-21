@@ -4,7 +4,7 @@ A withdrawal of seven units is rejected because only five are available. The mod
 
 Tapelint checks saved model replies against your schema and reference data. It reports differences at individual JSON paths. The evaluator runs locally without API keys, model calls or inference fees.
 
-Install a wheel with `python -m pip install path/to/file.whl` or use `python -m pip install tapelint` for the registry package when available. It includes the native Python library and the `tapelint` command.
+In a Python 3.9+ virtual environment, run `python -m pip install tapelint`. The package includes the native Python library and the `tapelint` command. Try `tapelint audit --demo` for an offline example.
 
 ```python
 import tapelint

@@ -16,17 +16,28 @@ All three subtractions work. Two replies understated the refunds and reversed th
 
 ## Quick start
 
-From the repository root with Rust 1.93 or later, compare four saved payouts. Replay works offline and needs no API key.
+Choose one installation method. The demo uses saved examples and runs offline without an API key.
+
+| Environment | Install | Try it |
+| --- | --- | --- |
+| [Python](https://pypi.org/project/tapelint/) 3.9+ | `python -m pip install tapelint` | `tapelint audit --demo` |
+| [Node.js / TypeScript](https://www.npmjs.com/package/tapelint) 18+ | `npm install tapelint` | `npx tapelint audit --demo` |
+| [Rust CLI](https://crates.io/crates/tapelint) 1.93+ | `cargo install tapelint --locked` | `tapelint audit --demo` |
+
+For a Rust application, run `cargo add tapelint-eval` in your project. Python and Node packages include the library and the CLI. Keep npm's optional dependencies enabled so it can install the native binary for your platform.
+
+You can also [download a standalone CLI or the VS Code extension](https://github.com/Archelunch/tapelint/releases/latest). The extension requires the CLI.
+
+### Replay the four payouts
+
+Run this from the root of a [source checkout](https://github.com/Archelunch/tapelint). With a project-local npm install, use `npx tapelint` in place of `tapelint`.
 
 ```sh
-cargo install --locked --path crates/tapelint-cli
 tapelint compare docs/provider-audit/payouts/primeintellect.jsonl \
   docs/provider-audit/payouts/inworld.jsonl --varying provider --checks target
 ```
 
 All eight replies pass the schema. Correct net amounts fall from **3/4 to 1/4**. Payouts 2 and 3 regress. Payout 4 is wrong on both routes. Substitute `modal.jsonl` for `inworld.jsonl` to see the same two losses.
-
-Already have the CLI? Run `tapelint audit --demo` anywhere for a self-contained example.
 
 ## What we found on OpenRouter
 

@@ -4,7 +4,7 @@ A withdrawal of seven units is rejected because only five are available. The mod
 
 Tapelint checks saved model replies against your schema and reference data. It reports differences at individual JSON paths. The evaluator runs locally without API keys, model calls or inference fees.
 
-Use a path dependency pointing to `crates/tapelint-eval` in a checkout. For the registry version, add `tapelint-eval = "0.2.0"` under `[dependencies]` in Cargo.toml.
+Run `cargo add tapelint-eval` in a Rust 1.93+ project. To install the CLI separately, run `cargo install tapelint --locked` and try `tapelint audit --demo`.
 
 ```rust
 use tapelint_eval::study::{ComparisonOptions, Study};
