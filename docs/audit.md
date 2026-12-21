@@ -1,5 +1,7 @@
 # Audit one structured-output route
 
+For measured examples, see the [December 2026 OpenRouter investigation](provider-audit/README.md). The CLI runs the eight ordering controls on a route you choose. The investigation also includes separate task, framework and tool experiments.
+
 Run `tapelint audit --demo` offline. The two counters must end at 36 and 51. A response of 25, 10, 15 and 15 passes schema validation, subtraction and copying. Both inputs are wrong. A second example gets every value right in another order.
 
 ## What one run measures

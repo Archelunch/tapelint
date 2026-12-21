@@ -1,6 +1,8 @@
 # Weekly provider checks
 
-Open [the observatory](observatory/index.html) from a local checkout. It runs offline and shows clearly labeled examples until you add a measured snapshot. Select a week, filter by model, provider, effort or order and choose a square to inspect the counts. The [Markdown scorecard](PROVIDER_SCORECARD.md) lists the latest snapshot.
+The monitor tests the model, endpoint tag and effort combinations in your watchlist. It does not discover new endpoints. For a dated survey of 253 active routes, read the [December 2026 OpenRouter investigation](provider-audit/README.md).
+
+Open [the observatory](observatory/index.html) from a local checkout. It runs offline and shows clearly labeled examples until you add a measured snapshot. Select a week, filter by model, provider, effort or order and choose a square to inspect the counts. The [Markdown scorecard](PROVIDER_SCORECARD.md) lists the latest snapshot when available.
 
 ## Preview a watchlist for free
 

@@ -1,4 +1,4 @@
-"""Offline controls for the four-field example and saved chat adapter."""
+"""Offline checks for the README comparison, four-field tasks and chat adapter."""
 
 from pathlib import Path
 import json
@@ -8,7 +8,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples"))
 from four_fields import tasks
 from score_four_fields import score
 from import_chat import record
-from tapelint import capture
+from tapelint import capture, compare, load
+
+payouts = Path(__file__).resolve().parents[1] / "docs/provider-audit/payouts"
+baseline = load(payouts / "primeintellect.jsonl")
+for route in ("inworld", "modal"):
+    change = compare(
+        baseline, load(payouts / f"{route}.jsonl"), varying="provider", checks=["target"]
+    )
+    assert change["schema"]["both_pass"] == 4
+    assert change["target"]["loss"] == 2
+    assert change["target"]["both_pass"] == change["target"]["both_fail"] == 1
 
 plan = tasks()
 assert (
