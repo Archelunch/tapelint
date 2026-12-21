@@ -185,13 +185,16 @@ fn quickfix_must_address_the_requested_declaration() {
 
 #[test]
 fn saved_attempts_get_diagnostics_and_never_offer_reply_edits() {
-    let uri = "file:///tmp/stock.tapelint.jsonl";
+    let file = std::env::temp_dir().join("stock.tapelint.jsonl");
+    let uri = url::Url::from_file_path(file).unwrap();
+    let uri = uri.as_str();
     let responses = session(vec![
         initialize(true),
         open(uri, include_str!("../../../examples/replay/after.jsonl")),
         json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}}),
         action(uri, "quickfix"),
     ]);
+    assert_eq!(responses.len(), 4);
     assert_eq!(
         responses[1]["params"]["diagnostics"],
         responses[2]["params"]["diagnostics"]
