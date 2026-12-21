@@ -3,7 +3,10 @@
 //! Pure async Rust (`reqwest` + `tokio` + `serde_json` with `preserve_order` + `indexmap`).
 //! Never logs, serializes, or persists API keys.
 
+pub mod audit;
+pub mod doctor;
 mod http;
+pub mod inference;
 pub mod key_order;
 pub mod load;
 mod prefix;
@@ -140,6 +143,10 @@ pub struct KeyOrderProbeReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StarvationFinding {
+    #[serde(default)]
+    pub content_state: Option<String>,
+    #[serde(default)]
+    pub exhaustion: Option<String>,
     pub probe_id: usize,
     pub arm: String,
     pub ok: bool,
@@ -200,6 +207,7 @@ pub struct CombinedProbeReport {
 
 /// Execute key-order, starvation, and concurrent load probes sequentially against `config`.
 pub async fn run_all_probes(config: &ProbeConfig) -> Result<CombinedProbeReport, ProbeError> {
+    starvation::validate_budget(config)?;
     let key_order = run_key_order_probe(config).await?;
     let starvation = run_starvation_probe(config).await?;
     let load = run_load_probe(config).await?;

@@ -1,0 +1,14 @@
+{
+  "version": "synthetic-routes@1",
+  "pack": "dependencies@1",
+  "dates": ["2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26", "2026-02-02", "2026-02-09"],
+  "conditions": [
+    ["atlas", "east/fast", "low",     "PPPAAA", "001233"],
+    ["atlas", "east/fast", "high",    "PPAAPP", "010100"],
+    ["atlas", "north",     "default", "PPPPPP", "011000"],
+    ["lumen", "north",     "low",     "RRRRRR", "211112"],
+    ["lumen", "south",     "default", "AA-AAA", "320211"],
+    ["kite",  "west",      "default", "PPMPM?", "024222"],
+    ["kite",  "south",     "high",    "---MPP", "000200"]
+  ]
+}

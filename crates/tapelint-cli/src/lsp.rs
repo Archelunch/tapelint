@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use tapelint_core::{LintSeverity, TapelintConfig, lint_document_with_config};
-use tapelint_parsers::{SourceKind, fix_source, parse_source};
+use tapelint_parsers::{SourceKind, fix_source_at, parse_source};
 use url::Url;
 
 const MAX_MESSAGE: usize = 32 * 1024 * 1024;
@@ -105,6 +105,41 @@ impl Document {
     }
 
     fn lint(&mut self) -> Result<(), String> {
+        if is_replay(&self.path) {
+            let mut evaluator = tapelint_eval::Evaluator::default();
+            for (i, line) in self.text.lines().enumerate() {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let message = match evaluator.evaluate(line) {
+                    Err(reason) => reason.to_owned(),
+                    Ok(r) if r.delivery != "pass" => {
+                        format!("Delivery {} ({})", r.delivery, r.diagnosis.symptom)
+                    }
+                    Ok(r) if r.parse != "pass" => {
+                        r.reason.unwrap_or_else(|| "Unreadable reply".into())
+                    }
+                    Ok(r) if r.schema == "fail" => format!("Schema mismatch at {:?}", r.invalid),
+                    Ok(r) if r.full == "fail" => format!(
+                        "Incorrect record at {:?}. Target {}. Balance {}.",
+                        r.diff, r.target, r.balance
+                    ),
+                    Ok(r) if r.balance == "fail" => format!("Balance failed at {:?}", r.broken),
+                    Ok(r) if r.application == "fail" => {
+                        "Application value differs from reference".into()
+                    }
+                    Ok(_) => continue,
+                };
+                self.diagnostics.push(
+                    json!({"source":"tapelint","code":"replay","severity":1,"message":message,
+                    "range":{"start":position(i,0),"end":position(i,line.encode_utf16().count())}}),
+                );
+                if self.diagnostics.len() == 100 {
+                    break;
+                }
+            }
+            return Ok(());
+        }
         if let Some(parent) = self.path.parent().filter(|p| p.is_absolute()) {
             self.config = TapelintConfig::discover(parent)
                 .map_err(|_| "Invalid or unreadable tapelint.toml".to_owned())?
@@ -130,6 +165,9 @@ impl Document {
     }
 
     fn actions(&self, uri: &str, params: &Value, versioned: bool) -> Vec<Value> {
+        if is_replay(&self.path) {
+            return vec![];
+        }
         let only = params["context"]["only"].as_array();
         let accepts = |kind: &str| {
             only.is_none_or(|kinds| {
@@ -174,7 +212,27 @@ impl Document {
         if relevant.is_empty() {
             return vec![];
         }
-        let Ok(fix) = fix_source(&self.path, &self.text, &self.config) else {
+        let focus = if all {
+            None
+        } else {
+            relevant.truncate(1);
+            let (line, column) = point(&relevant[0]["range"]["start"]);
+            let start = self
+                .text
+                .split_inclusive('\n')
+                .take(line as usize)
+                .map(str::len)
+                .sum::<usize>();
+            let offset = self.text[start..]
+                .chars()
+                .scan(0, |used, c| {
+                    *used += c.len_utf16();
+                    (*used <= column as usize).then_some(c.len_utf8())
+                })
+                .sum::<usize>();
+            Some(start + offset)
+        };
+        let Ok(fix) = fix_source_at(&self.path, &self.text, &self.config, focus) else {
             return vec![];
         };
         if fix.edits.is_empty() {
@@ -206,18 +264,27 @@ impl Document {
         } else {
             "quickfix"
         };
-        vec![
-            json!({"title":"Reorder causal fields in this document","kind":kind,
-            "diagnostics":relevant,"edit":workspace}),
-        ]
+        let title = if all {
+            "Reorder fields in this document"
+        } else {
+            "Reorder fields in this declaration"
+        };
+        vec![json!({"title":title,"kind":kind,
+            "diagnostics":relevant,"edit":workspace})]
     }
+}
+
+fn is_replay(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with(".tapelint.jsonl"))
 }
 
 fn document_path(uri: &str, language: &Value) -> Option<PathBuf> {
     let url = Url::parse(uri).ok()?;
     if url.scheme() == "file" && url.host_str().is_none() {
         let path = url.to_file_path().ok()?;
-        if SourceKind::from_path(&path).is_some() {
+        if is_replay(&path) || SourceKind::from_path(&path).is_some() {
             return Some(path);
         }
     }

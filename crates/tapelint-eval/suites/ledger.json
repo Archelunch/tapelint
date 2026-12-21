@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "dataset": [
+    {
+      "id": "tx-0",
+      "input": {
+        "account": "AC000",
+        "credit": 0,
+        "debit": 21
+      },
+      "expected": {
+        "account": "AC000",
+        "credit": 0,
+        "debit": 21,
+        "net": -21
+      }
+    },
+    {
+      "id": "tx-1",
+      "input": {
+        "account": "AC001",
+        "credit": 19,
+        "debit": 12
+      },
+      "expected": {
+        "account": "AC001",
+        "credit": 19,
+        "debit": 12,
+        "net": 7
+      }
+    },
+    {
+      "id": "tx-2",
+      "input": {
+        "account": "AC002",
+        "credit": 16,
+        "debit": 16
+      },
+      "expected": {
+        "account": "AC002",
+        "credit": 16,
+        "debit": 16,
+        "net": 0
+      }
+    },
+    {
+      "id": "tx-3",
+      "input": {
+        "account": "AC003",
+        "credit": 0,
+        "debit": 0
+      },
+      "expected": {
+        "account": "AC003",
+        "credit": 0,
+        "debit": 0,
+        "net": 0
+      }
+    },
+    {
+      "id": "tx-4",
+      "input": {
+        "account": "AC004",
+        "credit": 105,
+        "debit": 98
+      },
+      "expected": {
+        "account": "AC004",
+        "credit": 105,
+        "debit": 98,
+        "net": 7
+      }
+    },
+    {
+      "id": "tx-5",
+      "input": {
+        "account": "AC005",
+        "credit": 98,
+        "debit": 105
+      },
+      "expected": {
+        "account": "AC005",
+        "credit": 98,
+        "debit": 105,
+        "net": -7
+      }
+    },
+    {
+      "id": "tx-6",
+      "input": {
+        "account": "AC006",
+        "credit": 41,
+        "debit": 0
+      },
+      "expected": {
+        "account": "AC006",
+        "credit": 41,
+        "debit": 0,
+        "net": 41
+      }
+    },
+    {
+      "id": "tx-7",
+      "input": {
+        "account": "AC007",
+        "credit": 1,
+        "debit": 1000
+      },
+      "expected": {
+        "account": "AC007",
+        "credit": 1,
+        "debit": 1000,
+        "net": -999
+      }
+    }
+  ],
+  "prompt": "Copy the account and both transaction amounts. Report the signed net change as credit minus debit. {input}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "credit": {
+        "type": "integer"
+      },
+      "debit": {
+        "type": "integer"
+      },
+      "net": {
+        "type": "integer"
+      },
+      "account": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "credit",
+      "debit",
+      "net",
+      "account"
+    ],
+    "additionalProperties": false
+  },
+  "variants": [
+    "original",
+    "answer_first",
+    "alphabetical"
+  ],
+  "checks": [
+    "schema",
+    "full",
+    {
+      "name": "balances",
+      "op": "difference",
+      "path": "/net",
+      "args": [
+        "/credit",
+        "/debit"
+      ]
+    }
+  ],
+  "answer_fields": [
+    "net"
+  ],
+  "controls": [
+    {
+      "id": "tx-0",
+      "output": {
+        "account": "AC000",
+        "credit": 0,
+        "debit": 21,
+        "net": -20
+      },
+      "should_pass": false
+    },
+    {
+      "id": "tx-0",
+      "output": {
+        "account": "AC000",
+        "credit": 1,
+        "debit": 21,
+        "net": -20
+      },
+      "should_pass": false
+    }
+  ]
+}

@@ -52,8 +52,15 @@ mod tests {
             ],
         );
         let report = lint_document(&doc);
-        assert!(report.error_count() >= 2);
-        assert!(report.issues.iter().any(|i| i.rule_id == "TL001"));
+        assert!(report.passed(false));
+        assert!(!report.passed(true));
+        let findings: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.rule_id == "TL001")
+            .collect();
+        assert_eq!(findings.len(), 2);
+        assert!(findings.iter().all(|i| i.severity == LintSeverity::Warning));
     }
 
     #[test]
@@ -96,7 +103,28 @@ mod tests {
             ],
         );
         let report = lint_document(&doc);
-        assert!(report.issues.iter().any(|i| i.rule_id == "TL002"));
+        assert!(report.passed(false));
+        assert!(!report.passed(true));
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.rule_id == "TL002" && i.severity == LintSeverity::Warning)
+        );
+    }
+
+    #[test]
+    fn terse_list_threshold_counts_unicode_characters() {
+        for length in [39, 40] {
+            let mut field = SchemaField::new("reasoning", "list[str]", 0);
+            field.description = "é".repeat(length);
+            let report = lint_document(&SchemaDocument::new("Notes", vec![field]));
+            let terse = report.issues.iter().find(|i| i.rule_id == "TL006");
+            assert_eq!(terse.is_some(), length < 40);
+            if let Some(issue) = terse {
+                assert!(issue.message.contains("39 chars"));
+            }
+        }
     }
 
     #[test]

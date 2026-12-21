@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "bindings/python",
+    "crates/tapelint-eval",
     "crates/tapelint-core",
     "crates/tapelint-parsers",
     "crates/tapelint-probe",
@@ -18,9 +20,10 @@ homepage = "https://github.com/Archelunch/tapelint"
 readme = "README.md"
 keywords = ["llm", "json-schema", "structured-outputs", "linter", "mcp"]
 categories = ["development-tools", "command-line-utilities", "parsing"]
-description = "Zero-runtime-dependency Rust linter, live wire-order probe, budget advisor, and MCP server for LLM structured outputs."
+description = "Evaluate saved LLM replies, compare regressions, trace JSON field order and lint structured output schemas."
 
 [workspace.dependencies]
+tapelint-eval = { path = "crates/tapelint-eval", version = "0.2.0" }
 tapelint-core = { path = "crates/tapelint-core", version = "0.2.0" }
 tapelint-parsers = { path = "crates/tapelint-parsers", version = "0.2.0" }
 tapelint-probe = { path = "crates/tapelint-probe", version = "0.2.0" }
@@ -35,9 +38,9 @@ oxc_span = "0.133"
 rayon = "1.10"
 regex = "1.11"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rustpython-parser = "0.4"
+rustpython-parser = { version = "0.4", default-features = false, features = ["location", "num-bigint"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["preserve_order"] }
+serde_json = { version = "1.0", features = ["preserve_order", "float_roundtrip"] }
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 toml = "0.8"

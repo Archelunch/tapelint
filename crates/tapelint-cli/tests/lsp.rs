@@ -87,7 +87,7 @@ fn utf16_diagnostics_versioned_edits_and_document_lifecycle() {
     );
     let issue = &responses[1]["params"]["diagnostics"][0];
     assert_eq!(issue["code"], "TL001");
-    assert_eq!(issue["severity"], 1);
+    assert_eq!(issue["severity"], 2);
     assert_eq!(
         issue["range"]["start"]["character"],
         raw.split("\"after\"")
@@ -120,7 +120,7 @@ fn utf16_diagnostics_versioned_edits_and_document_lifecycle() {
 fn unsaved_configured_files_and_untitled_buffers_use_shared_fixes() {
     let dir = std::env::temp_dir().join(format!("tapelint lsp {}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("tapelint.toml"), "[rules]\nTL001='warning'").unwrap();
+    std::fs::write(dir.join("tapelint.toml"), "[rules]\nTL001='error'").unwrap();
     let file = dir.join("a.ts");
     std::fs::write(&file, "// saved").unwrap();
     let uri = url::Url::from_file_path(&file).unwrap().to_string();
@@ -140,8 +140,8 @@ fn unsaved_configured_files_and_untitled_buffers_use_shared_fixes() {
         json!({"jsonrpc":"2.0","method":"shutdown","id":2}),
         json!({"jsonrpc":"2.0","method":"exit"}),
     ]);
-    assert_eq!(results[1]["params"]["diagnostics"][0]["severity"], 2);
-    assert_eq!(results[2]["params"]["diagnostics"][0]["severity"], 1);
+    assert_eq!(results[1]["params"]["diagnostics"][0]["severity"], 1);
+    assert_eq!(results[2]["params"]["diagnostics"][0]["severity"], 2);
     assert_eq!(results[3]["result"][0]["kind"], "source.fixAll.tapelint");
     for (i, u) in [(3, uri.as_str()), (4, other)] {
         let edit = &results[i]["result"][0]["edit"]["changes"][u][0];
@@ -181,4 +181,51 @@ fn quickfix_must_address_the_requested_declaration() {
             .len(),
         1
     );
+}
+
+#[test]
+fn saved_attempts_get_diagnostics_and_never_offer_reply_edits() {
+    let uri = "file:///tmp/stock.tapelint.jsonl";
+    let responses = session(vec![
+        initialize(true),
+        open(uri, include_str!("../../../examples/replay/after.jsonl")),
+        json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}}),
+        action(uri, "quickfix"),
+    ]);
+    assert_eq!(
+        responses[1]["params"]["diagnostics"],
+        responses[2]["params"]["diagnostics"]
+    );
+    assert!(
+        responses[1]["params"]["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("/steps/0/delta")
+    );
+    assert_eq!(responses[3]["result"], json!([]));
+}
+
+#[test]
+fn quick_fix_does_not_reorder_the_next_declaration() {
+    let uri = "untitled:two.py";
+    let a = "class A(BaseModel):\n    after: int\n    before: int\n";
+    let b = "class B(BaseModel):\n    after: int\n    before: int\n";
+    let mut one = action(uri, "quickfix");
+    one["params"]["range"]["end"]["line"] = json!(3);
+    let r = session(vec![
+        initialize(false),
+        open(uri, &format!("{a}\n{b}")),
+        one,
+        action(uri, "source.fixAll"),
+        json!({"method":"shutdown","jsonrpc":"2.0","id":2}),
+        json!({"method":"exit","jsonrpc":"2.0"}),
+    ]);
+    let changed = |i: usize| {
+        r[i]["result"][0]["edit"]["changes"][uri][0]["newText"]
+            .as_str()
+            .unwrap()
+    };
+    assert!(changed(2).ends_with(b));
+    assert!(!changed(2).starts_with(a));
+    assert!(!changed(3).ends_with(b));
 }

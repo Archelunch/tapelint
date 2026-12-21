@@ -1,0 +1,12 @@
+{"slot":0,"key":"7d993f3940da7a2fd6b336ea529b45a0fe4a5579d4812f132b42abf59037331a","attempt":{"raw":"{\"subtotal\":1200,\"tax\":80,\"total\":1280,\"currency\":\"USD\"}"}}
+{"slot":1,"key":"99bced9e28e5c60599e3269d816a439d8378f9ead07cccaafa6cdd9d3150b5a8","attempt":{"raw":"{\"total\":1285,\"subtotal\":1200,\"tax\":85,\"currency\":\"USD\"}"}}
+{"slot":2,"key":"4be48d7ae0936adf0a2d9de3a4df298cce334a819c682cb4a630ace1234c62e2","attempt":{"raw":"{\"currency\":\"USD\",\"subtotal\":1200,\"tax\":85,\"total\":1285}"}}
+{"slot":3,"key":"23a62627b5193a1a4fb6358f9d9dbc9862df2c3133f01d60c116467620e4923d","attempt":{"raw":"{\"total\":999,\"subtotal\":999,\"tax\":0,\"currency\":\"EUR\"}"}}
+{"slot":4,"key":"ff86a57cc32ac430e986bcde92fb98c35675110f3a49037472aefa8d7f689155","attempt":{"raw":"{\"currency\":\"EUR\",\"subtotal\":999,\"tax\":0,\"total\":999}"}}
+{"slot":5,"key":"5e10cc5918ac8064acaf1f6f922ee14eb95c43febfc9ef7283f95fa5378e2749","attempt":{"raw":"{\"subtotal\":999,\"tax\":0,\"total\":999,\"currency\":\"EUR\"}"}}
+{"slot":6,"key":"562431f72c0c627add4d55c133510459d8e1d5b8fc7120894f65a612e2d54ff6","attempt":{"raw":"{\"currency\":\"CAD\",\"subtotal\":310,\"tax\":21,\"total\":330}"}}
+{"slot":7,"key":"dcfdc08e697dbc22b9677dacc76d0a4bd4e0e9de44f1ab26696653bb5bfc29bd","attempt":{"raw":"{\"subtotal\":310,\"tax\":21,\"total\":331,\"currency\":\"CAD\"}"}}
+{"slot":8,"key":"ac8921762932b3a9756b221452033e747e3962738b12b5f7a4de2d5ef13ba9a5","attempt":{"raw":"{\"total\":331,\"subtotal\":310,\"tax\":21,\"currency\":\"CAD\"}"}}
+{"slot":9,"key":"1b98fba3a0a0de4f5f5abda5cff69d6f5dbafd29f13d09a85a0e5119ef9f6a83","attempt":{"raw":"{\"subtotal\":4050,\"tax\":93,\"total\":4143,\"currency\":\"USD\"}"}}
+{"slot":10,"key":"dd423cb7fa74904f9e05c39088688b0915c4ac202b2c434353d4fe0cab6801d2","attempt":{"raw":"{\"total\":4143,\"subtotal\":4050,\"tax\":93,\"currency\":\"USD\"}"}}
+{"slot":11,"key":"7673c9b6294ed19d09e0b82c90f990bbf262972bd4e46443dbe1df65fee40f38","attempt":{"raw":"{\"currency\":\"USD\",\"subtotal\":4050,\"tax\":93,\"total\":4143}"}}

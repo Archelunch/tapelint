@@ -1,7 +1,7 @@
 {
   "name": "tapelint",
   "version": "0.2.0",
-  "description": "Fast static linter and live wire-order probe for LLM structured-output schemas (Zod, @ax-llm/ax, JSON Schema, Pydantic)",
+  "description": "Evaluate saved LLM replies, compare regressions, trace JSON field order and lint structured output schemas.",
   "author": "Mikhail Pavlukhin <michael@pavlukhinlab.com>",
   "license": "MIT",
   "keywords": [
@@ -34,6 +34,8 @@
     "bin/",
     "index.js",
     "index.d.ts",
+    "instrument.js",
+    "instrument.d.ts",
     "README.md"
   ],
   "optionalDependencies": {

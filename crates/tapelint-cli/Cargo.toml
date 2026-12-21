@@ -17,6 +17,7 @@ name = "tapelint"
 path = "src/main.rs"
 
 [dependencies]
+tapelint-eval.workspace = true
 clap.workspace = true
 ignore.workspace = true
 indexmap.workspace = true

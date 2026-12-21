@@ -10,6 +10,7 @@
   "categories": ["Linters"],
   "main": "./extension.js",
   "activationEvents": [
+    "onLanguage:tapelint-replay",
     "onLanguage:json",
     "onLanguage:python",
     "onLanguage:typescript",
@@ -22,6 +23,7 @@
     "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
+    "languages": [{"id":"tapelint-replay","extensions":[".tapelint.jsonl"],"aliases":["Tapelint replay"]}],
     "configuration": {
       "title": "Tapelint",
       "properties": {

@@ -60,11 +60,21 @@ pub(crate) fn chat_completions_url(config: &ProbeConfig) -> Result<String, Probe
         || config.extra_body.as_ref().is_some_and(|body| {
             body.contains_key("max_tokens")
                 || body.contains_key("max_completion_tokens")
-                || body.contains_key("model")
+                || [
+                    "model",
+                    "messages",
+                    "response_format",
+                    "tools",
+                    "stream",
+                    "n",
+                ]
+                .iter()
+                .any(|k| body.contains_key(*k))
         })
     {
         return Err(ProbeError::InvalidConfig(
-            "use the model and positive max_tokens options instead of overriding them in extra_body".into(),
+            "use positive max_tokens and do not override reserved request fields in extra_body"
+                .into(),
         ));
     }
     let endpoint = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
@@ -106,6 +116,8 @@ pub(crate) fn build_http_client(
     headers.insert(AUTHORIZATION, auth_value);
 
     let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
         .default_headers(headers)
         .timeout(Duration::from_secs(config.timeout_secs.max(1)));
 
@@ -122,6 +134,7 @@ pub(crate) fn build_http_client(
 #[derive(Debug, Clone)]
 pub(crate) struct CompletionResponse {
     pub content: Option<String>,
+    pub content_state: Option<&'static str>,
     pub finish_reason: Option<String>,
     pub provider: Option<String>,
     pub completion_tokens: Option<u64>,
@@ -167,6 +180,16 @@ pub(crate) async fn post_chat_completion(
         .and_then(|arr| arr.first())
         .ok_or_else(|| "response JSON missing choices[0]".to_string())?;
 
+    let msg = &choice["message"];
+    let content_state = if msg["refusal"].as_str().is_some_and(|s| !s.is_empty())
+        || choice["finish_reason"] == "content_filter"
+    {
+        Some("refused")
+    } else if !msg.is_object() || (!msg["content"].is_null() && !msg["content"].is_string()) {
+        Some("unsupported")
+    } else {
+        crate::doctor::content_state(msg)
+    };
     let content = choice
         .get("message")
         .and_then(|m| m.get("content"))
@@ -197,6 +220,7 @@ pub(crate) async fn post_chat_completion(
         .and_then(|v| v.as_u64());
 
     Ok(CompletionResponse {
+        content_state,
         content,
         finish_reason,
         provider: body_provider.or(header_provider),

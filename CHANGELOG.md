@@ -2,11 +2,9 @@
 
 ## 0.2.0
 
-- Check JSON Schema, Python and TypeScript or JavaScript declarations for ordering, constraint and instruction issues.
-- Reorder supported JSON Schema, Pydantic, DSPy, Zod and Ax fields with `check --fix`.
-- Publish diagnostics and offer document edits over LSP.
-- Compare response key order, prefix variants, token usage and concurrent output. Generate per-provider scorecards in Markdown or JSON.
-- Calculate token budgets and expose schema checks and probes over MCP.
-- Run the language server from VS Code or Cursor using the Tapelint extension.
-- Refresh the provider scorecard weekly with opt-in route and spending configuration.
-- Support the Cargo installation alias, Homebrew source builds and Linux wheels for glibc and musl.
+- Evaluate structured replies in Rust, Python, JavaScript and TypeScript. Check schema acceptance, source values and application output separately.
+- Capture attempts from supported DSPy, PydanticAI and Ax clients. Replay retries offline and identify regressions by case and JSON path.
+- Compare schema variants, providers and inference settings on the same dataset. Preview requests, bound concurrency and spending, and resume from a saved journal.
+- Validate graders with positive and negative controls. Start with five editable suites or use the optional Prime Intellect Verifiers integration.
+- Check declarations with advisory lint rules, editor diagnostics and code actions. Use MCP tools and agent skills for diagnosis and evaluation.
+- Investigate field ordering and token exhaustion. Track opt-in weekly measurements with a scorecard and an interactive observatory.

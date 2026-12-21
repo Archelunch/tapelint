@@ -57,9 +57,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release --bin tapelint
+      - run: python3 tests/monitor.py --bin target/release/tapelint
+      - run: python3 tests/audit_loopback.py target/release/tapelint
+      - run: python3 tests/experiment_loopback.py target/release/tapelint
       - run: npm test
         working-directory: bindings/npm
       - run: node bindings/npm/bin/tapelint.js --help
+      - name: Test native TypeScript workflows
+        run: |
+          cargo build --locked -p tapelint-native --features node
+          cp target/debug/lib_native.so bindings/npm/tapelint.node
+          npm install --ignore-scripts --no-save --no-package-lock typescript@5 @types/node@24
+          node_modules/.bin/tsc --strict --noEmit --module nodenext --target es2022 --skipLibCheck tests/{studies,native,workflows}.mts
+          node tests/workflows.mts
       - run: python3 scripts/check-versions.py
       - run: node --check bindings/vscode/extension.js && node --check tests/editors/vscode.js
       - name: Check the installation alias
@@ -84,6 +94,9 @@ jobs:
         run: |
           python -m pip install --no-index dist/*.whl
           tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json
+          python tests/installed.py
+          python tests/workflows.py
+          python tests/example_checks.py
 
   homebrew:
     name: Homebrew install

@@ -7,7 +7,7 @@ python3 scripts/check-versions.py
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo package --locked --workspace
+cargo package --locked --workspace --exclude tapelint-native
 cargo build --locked --release --bin tapelint
 export PATH="$PWD/target/release:$PATH"
 ```
@@ -19,7 +19,7 @@ The probe tests bind to loopback and use synthetic replies. No provider key is n
 - **Cargo** — Run `cargo install --locked --path crates/tapelint-cli`. The `tapelint` package in `bindings/cargo` installs the same command via the shared CLI entry point. Test the alias separately with `cargo install --path bindings/cargo --root target/alias`.
 - **Homebrew** — The [formula](../Formula/tapelint.rb) builds from the default branch. To test in a local tap, run `brew tap-new --no-git local/tapelint`, copy the formula into its `Formula` directory, then run `brew install --HEAD local/tapelint/tapelint` followed by `brew test local/tapelint/tapelint`. If Homebrew requires trust, review the formula and use `brew trust --formula local/tapelint/tapelint` before installing.
 - **Python** — Follow the [wheel instructions](../bindings/python/README.md). The Linux matrix builds both glibc and musl wheels for x86-64 and ARM64.
-- **npm** — Run `npm test --prefix bindings/npm`. The [wrapper](../bindings/npm/README.md) resolves the optional package for the host platform. To stage an example on Apple Silicon, run `node scripts/pack-npm.cjs darwin-arm64 target/release/tapelint dist` and `npm pack ./bindings/npm --pack-destination dist`.
+- **npm** — Run `npm test --prefix bindings/npm`. The [wrapper](../bindings/npm/README.md) resolves the optional package for the host platform. To stage an example on Apple Silicon, run `cargo build --locked --release -p tapelint-native --features node`, `cp target/release/lib_native.dylib target/release/tapelint.node`, `node scripts/pack-npm.cjs darwin-arm64 target/release/tapelint dist` and `npm pack ./bindings/npm --pack-destination dist`.
 
 ## Editor checks
 
@@ -39,12 +39,33 @@ nvim --clean --headless "$TAPELINT_TEST_FILE" -c 'luafile tests/editors/neovim.l
 
 ## Distribution checks
 
-A manual run of [Release](../.github/workflows/release.yml) builds the archives, wheels, npm packages and VSIX without publishing. On `main`, the `pypi-config` and `crates-config` jobs also report which registries are enabled. They check for a Cargo token when required. They cannot verify registry permissions.
+The release checks run the Rust tests and package the publishable workspace crates. They install the Python and Node artifacts on each target and compare native replay and comparison results with the installed CLI. A manual run of [Release](../.github/workflows/release.yml) builds the archives, wheels, npm packages and VSIX without publishing. On `main`, the `pypi-config` and `crates-config` jobs also report which registries are enabled. They check for a Cargo token when required. They cannot verify registry permissions.
 
 Pushing a new matching version tag creates a GitHub release after the checks and builds pass. Enable each registry separately by setting its variable to `true`.
 
 | Registry | Variable | Variable scope | Publishing credentials |
 | --- | --- | --- | --- |
 | PyPI | `ENABLE_PYPI_PUBLISH` | `pypi` environment | Trusted publisher for `Archelunch/tapelint`, workflow `release.yml`, environment `pypi` |
-| crates.io | `ENABLE_CRATES_PUBLISH` | `crates` environment | `CARGO_REGISTRY_TOKEN` in `crates` with permission to publish all five crates |
-| npm | `ENABLE_NPM_PUBLISH` | Repository | `NPM_TOKEN` in `npm` with permission to publish the wrapper and platform packages |
+| crates.io | `ENABLE_CRATES_PUBLISH` | `crates` environment | `CARGO_REGISTRY_TOKEN` in `crates` with permission to publish all six crates |
+| npm | `ENABLE_NPM_PUBLISH` | Repository | Trusted publishing for all six packages in the `npm` environment |
+
+## Native development
+
+For Rust, depend on the local `crates/tapelint-eval` path. For Python, install the wheel built in `bindings/python`. For Node, build the extension separately from the CLI. On macOS use the following commands.
+
+```sh
+cargo build --locked --bin tapelint
+cargo build --locked -p tapelint-native --features node
+cp target/debug/lib_native.dylib bindings/npm/tapelint.node
+cargo build --locked -p tapelint-native --features python
+cp target/debug/lib_native.dylib bindings/python/tapelint/_native.so
+python3 tests/parity.py --offline
+```
+
+On Linux the shared library is `lib_native.so`. On Windows copy `_native.dll` to `tapelint.node` or `_native.pyd`. For platform npm packages, stage `tapelint.node` alongside the native executable before packing. Build wheels from a clean tree without development extensions. The parity test uses a recent Node with TypeScript stripping. The optional framework test, `python tests/trace_roundtrip.py --offline`, needs the debug CLI, an installed Tapelint wheel or `PYTHONPATH=bindings/python`, PydanticAI with the OpenAI provider, DSPy, `@ax-llm/ax` and a loopback port. See [the framework walkthrough](first-run.md).
+
+### npm publishing
+
+Keep `ENABLE_NPM_PUBLISH` unset for rehearsals and the first manual upload. Check `npm whoami`, two-factor authentication and permission to publish under `@tapelint`. Verify all five platform packages on their matching hosts. For an approved first release, publish the five public platform tarballs first and the unscoped wrapper last. [Staging a new name](https://docs.npmjs.com/staged-publishing/) can create a public placeholder.
+
+For later releases set up [trusted publishing](https://docs.npmjs.com/trusted-publishers/) on each of the six packages. Select GitHub Actions, owner `Archelunch`, repository `tapelint`, workflow `release.yml`, environment `npm` and direct publishing. Configure it close to the first automated release so the connection can be validated within the required window. The job uses OIDC on a GitHub-hosted runner with Node 24 and npm 11.5.1 or newer. Enable the repository variable only when all six packages are ready. Never reuse a published version.

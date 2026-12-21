@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tapelint Audit"
+  short_description: "Design controlled structured-output evaluations"
+  default_prompt: "Use $tapelint-audit to design a reproducible evaluation before drawing conclusions."

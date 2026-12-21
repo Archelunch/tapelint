@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "prompt": "Extract subtotal and tax in cents. Calculate their sum as total. Return the currency code. {input}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "subtotal": {
+        "type": "integer"
+      },
+      "tax": {
+        "type": "integer"
+      },
+      "total": {
+        "type": "integer"
+      },
+      "currency": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "subtotal",
+      "tax",
+      "total",
+      "currency"
+    ],
+    "additionalProperties": false
+  },
+  "answer_fields": [
+    "total"
+  ],
+  "variants": [
+    "original",
+    "answer_first",
+    "alphabetical"
+  ],
+  "checks": [
+    "schema",
+    "full",
+    {
+      "name": "adds_up",
+      "op": "sum",
+      "path": "/total",
+      "args": [
+        "/subtotal",
+        "/tax"
+      ]
+    }
+  ],
+  "dataset": [
+    {
+      "id": "invoices-1",
+      "input": "USD receipt. Tax 85 cents on 1200 cents before tax.",
+      "expected": {
+        "subtotal": 1200,
+        "tax": 85,
+        "total": 1285,
+        "currency": "USD"
+      }
+    },
+    {
+      "id": "invoices-2",
+      "input": "EUR receipt. Tax 0 cents on 999 cents before tax.",
+      "expected": {
+        "subtotal": 999,
+        "tax": 0,
+        "total": 999,
+        "currency": "EUR"
+      }
+    },
+    {
+      "id": "invoices-3",
+      "input": "CAD receipt. Tax 21 cents on 310 cents before tax.",
+      "expected": {
+        "subtotal": 310,
+        "tax": 21,
+        "total": 331,
+        "currency": "CAD"
+      }
+    },
+    {
+      "id": "invoices-4",
+      "input": "USD receipt. Tax 93 cents on 4050 cents before tax.",
+      "expected": {
+        "subtotal": 4050,
+        "tax": 93,
+        "total": 4143,
+        "currency": "USD"
+      }
+    }
+  ],
+  "controls": [
+    {
+      "id": "invoices-1",
+      "output": {
+        "subtotal": 1200,
+        "tax": 80,
+        "total": 1280,
+        "currency": "USD"
+      },
+      "should_pass": false
+    },
+    {
+      "id": "invoices-2",
+      "output": {
+        "subtotal": 999,
+        "tax": 0,
+        "total": 999,
+        "currency": "USD"
+      },
+      "should_pass": false
+    },
+    {
+      "id": "invoices-3",
+      "output": {
+        "subtotal": 310,
+        "tax": 21,
+        "total": 330,
+        "currency": "CAD"
+      },
+      "should_pass": false
+    }
+  ]
+}

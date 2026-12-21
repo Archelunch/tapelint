@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "prompt": "Copy sku and counts, then multiply boxes by units_per_box to get units. {input}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "sku": {
+        "type": "string"
+      },
+      "boxes": {
+        "type": "integer"
+      },
+      "units_per_box": {
+        "type": "integer"
+      },
+      "units": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sku",
+      "boxes",
+      "units_per_box",
+      "units"
+    ],
+    "additionalProperties": false
+  },
+  "answer_fields": [
+    "units"
+  ],
+  "variants": [
+    "original",
+    "answer_first",
+    "alphabetical"
+  ],
+  "checks": [
+    "schema",
+    "full",
+    {
+      "name": "units_match",
+      "op": "product",
+      "path": "/units",
+      "args": [
+        "/boxes",
+        "/units_per_box"
+      ]
+    }
+  ],
+  "dataset": [
+    {
+      "id": "inventory-1",
+      "input": {
+        "sku": "P7",
+        "boxes": 3,
+        "units_per_box": 12
+      },
+      "expected": {
+        "sku": "P7",
+        "boxes": 3,
+        "units_per_box": 12,
+        "units": 36
+      }
+    },
+    {
+      "id": "inventory-2",
+      "input": {
+        "sku": "P8",
+        "boxes": 4,
+        "units_per_box": 9
+      },
+      "expected": {
+        "sku": "P8",
+        "boxes": 4,
+        "units_per_box": 9,
+        "units": 36
+      }
+    },
+    {
+      "id": "inventory-3",
+      "input": {
+        "sku": "P9",
+        "boxes": 0,
+        "units_per_box": 6
+      },
+      "expected": {
+        "sku": "P9",
+        "boxes": 0,
+        "units_per_box": 6,
+        "units": 0
+      }
+    },
+    {
+      "id": "inventory-4",
+      "input": {
+        "sku": "P10",
+        "boxes": 9,
+        "units_per_box": 25
+      },
+      "expected": {
+        "sku": "P10",
+        "boxes": 9,
+        "units_per_box": 25,
+        "units": 225
+      }
+    }
+  ],
+  "controls": [
+    {
+      "id": "inventory-1",
+      "output": {
+        "sku": "P7",
+        "boxes": 2,
+        "units_per_box": 12,
+        "units": 24
+      },
+      "should_pass": false
+    },
+    {
+      "id": "inventory-2",
+      "output": {
+        "sku": "P7",
+        "boxes": 4,
+        "units_per_box": 9,
+        "units": 36
+      },
+      "should_pass": false
+    },
+    {
+      "id": "inventory-3",
+      "output": {
+        "sku": "P9",
+        "boxes": 0,
+        "units_per_box": 6,
+        "units": 6
+      },
+      "should_pass": false
+    }
+  ]
+}

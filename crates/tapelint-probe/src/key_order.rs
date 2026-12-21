@@ -448,7 +448,7 @@ pub fn inspect_key_order_reply(
                     .get("rule")
                     .and_then(|v| v.as_str())
                     .unwrap_or_default();
-                if is_dummy_zero_delta_rule(rule_str) {
+                if expect_nonzero_deltas && is_dummy_zero_delta_rule(rule_str) {
                     zero_delta_dummy = true;
                 }
             }

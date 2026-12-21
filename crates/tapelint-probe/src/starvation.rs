@@ -89,7 +89,15 @@ pub fn inspect_starvation_reply(
     let mut failure_kinds: Vec<String> = Vec::new();
     let mut details: Vec<String> = Vec::new();
 
-    let output_chars = raw_content.map_or(0, str::len);
+    let output_chars = raw_content.map_or(0, |text| text.chars().count());
+    let diagnosis = tapelint_eval::diagnosis::diagnose(&tapelint_eval::Attempt {
+        raw: raw_content.map(str::to_owned),
+        finish: finish_reason.clone(),
+        output_tokens: completion_tokens,
+        reasoning_tokens,
+        limit: Some(max_tokens.into()),
+        ..Default::default()
+    });
 
     if finish_reason.as_deref() == Some("length") {
         failure_kinds.push("finish_reason_length".to_string());
@@ -97,7 +105,11 @@ pub fn inspect_starvation_reply(
     }
 
     match raw_content.map(str::trim) {
-        None | Some("") => {
+        None => {
+            failure_kinds.push("missing_content".to_string());
+            details.push("answer text unavailable".to_string());
+        }
+        Some("") => {
             failure_kinds.push("empty_content".to_string());
             details.push("no visible content returned".to_string());
         }
@@ -125,6 +137,14 @@ pub fn inspect_starvation_reply(
 
     let ok = failure_kinds.is_empty();
     StarvationFinding {
+        content_state: Some(diagnosis.content_state.into()),
+        exhaustion: if diagnosis.possible_exhaustion {
+            Some("possible".into())
+        } else if diagnosis.symptom == "likely_exhaustion" {
+            Some("likely".into())
+        } else {
+            None
+        },
         probe_id,
         arm: arm.to_string(),
         ok,
@@ -142,6 +162,25 @@ pub fn inspect_starvation_reply(
     }
 }
 
+pub(crate) fn validate_budget(config: &ProbeConfig) -> Result<(), ProbeError> {
+    if config.extra_body.as_ref().is_some_and(|body| {
+        ["reasoning", "thinking_token_budget", "reasoning_effort"]
+            .iter()
+            .any(|k| body.contains_key(*k))
+    }) {
+        return Err(ProbeError::InvalidConfig(
+            "extra_body cannot override reasoning controls in starvation probes".into(),
+        ));
+    }
+    if config.max_tokens <= config.reserve_tokens {
+        return Err(ProbeError::InvalidConfig(format!(
+            "max_tokens ({}) must be greater than reserve_tokens ({})",
+            config.max_tokens, config.reserve_tokens
+        )));
+    }
+    Ok(())
+}
+
 /// Compare shared `max_tokens` (`reasoning.effort = "high"`) against reserved
 /// (`reasoning.max_tokens = max_tokens - reserve` and `thinking_token_budget = max_tokens - reserve`)
 /// across `config.reps` hard probes.
@@ -149,12 +188,7 @@ pub async fn run_starvation_probe(
     config: &ProbeConfig,
 ) -> Result<StarvationProbeReport, ProbeError> {
     let endpoint = chat_completions_url(config)?;
-    if config.max_tokens <= config.reserve_tokens {
-        return Err(ProbeError::InvalidConfig(format!(
-            "max_tokens ({}) must be greater than reserve_tokens ({})",
-            config.max_tokens, config.reserve_tokens
-        )));
-    }
+    validate_budget(config)?;
     let client = build_http_client(&endpoint, config)?;
     let reasoning_cap = config.max_tokens - config.reserve_tokens;
     let active_schema = config
@@ -231,18 +265,33 @@ pub async fn run_starvation_probe(
 
                 let body = Value::Object(body_map);
                 match post_chat_completion(&client, &endpoint, &body).await {
-                    Ok(resp) => inspect_starvation_reply(
-                        probe_id,
-                        &arm_str,
-                        resp.content.as_deref(),
-                        resp.finish_reason,
-                        resp.completion_tokens,
-                        resp.reasoning_tokens,
-                        resp.provider,
-                        max_tokens,
-                        cap_opt,
-                    ),
+                    Ok(resp) => {
+                        let mut f = inspect_starvation_reply(
+                            probe_id,
+                            &arm_str,
+                            resp.content.as_deref(),
+                            resp.finish_reason,
+                            resp.completion_tokens,
+                            resp.reasoning_tokens,
+                            resp.provider,
+                            max_tokens,
+                            cap_opt,
+                        );
+                        if let Some(state) = resp.content_state {
+                            f.content_state = Some(state.into());
+                            if matches!(state, "refused" | "unsupported") {
+                                f.exhaustion = None;
+                                f.ok = false;
+                                f.failure_kinds.retain(|k| k != "missing_content");
+                                f.failure_kinds.push(state.into());
+                                f.detail = state.into();
+                            }
+                        }
+                        f
+                    }
                     Err(err_msg) => StarvationFinding {
+                        content_state: None,
+                        exhaustion: None,
                         probe_id,
                         arm: arm_str,
                         ok: false,

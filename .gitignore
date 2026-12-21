@@ -13,3 +13,8 @@ __pycache__/
 /bindings/cargo/target/
 
 /bindings/vscode/*.vsix
+
+/bindings/npm/tapelint.node
+/bindings/python/tapelint/*.so
+/bindings/python/tapelint/*.pyd
+/node_modules

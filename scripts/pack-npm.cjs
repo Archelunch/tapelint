@@ -13,6 +13,7 @@ const dir = join(dest, platform);
 const exe = join(dir, "bin", os === "win32" ? "tapelint.exe" : "tapelint");
 mkdirSync(join(dir, "bin"), { recursive: true });
 copyFileSync(binary, exe);
+copyFileSync(join(resolve(binary, ".."), "tapelint.node"), join(dir, "bin", "tapelint.node"));
 chmodSync(exe, 0o755);
 copyFileSync("LICENSE", join(dir, "LICENSE"));
 writeFileSync(join(dir, "package.json"), JSON.stringify({

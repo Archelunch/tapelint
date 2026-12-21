@@ -7,6 +7,7 @@ local function check()
   assert(vim.wait(10000, function() return #issues() > 0 end), "Missing Tapelint diagnostic")
   local issue = issues()[1]
   assert(issue.code == "TL001" and issue.lnum == 11)
+  assert(issue.severity == vim.diagnostic.severity.WARN)
   local params = {
     textDocument = vim.lsp.util.make_text_document_params(),
     range = { start = { line = 11, character = 10 }, ["end"] = { line = 11, character = 18 } },

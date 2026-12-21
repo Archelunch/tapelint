@@ -67,6 +67,18 @@ jobs:
           fi
           echo "enabled=$ENABLED" >> "$GITHUB_OUTPUT"
 
+  verify:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --workspace
+      - run: cargo package --locked --workspace --exclude tapelint-native
+      - run: cargo install --path bindings/cargo --root "$RUNNER_TEMP/alias" --target-dir target
+      - run: '"$RUNNER_TEMP/alias/bin/tapelint" --version'
+
   binaries:
     needs: version
     name: Binary / ${{ matrix.target }}
@@ -75,7 +87,7 @@ jobs:
       matrix:
         include:
           - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
           - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
@@ -87,6 +99,19 @@ jobs:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release --target ${{ matrix.target }} --bin tapelint
+      - name: Build Node extension
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --locked --release --target "$TARGET" -p tapelint-native --features node
+          case "$RUNNER_OS" in
+            macOS) lib=lib_native.dylib ;;
+            Windows) lib=_native.dll ;;
+            *) lib=lib_native.so ;;
+          esac
+          mkdir -p dist
+          cp "target/$TARGET/release/$lib" dist/tapelint.node
       - name: Archive binary
         shell: bash
         env:
@@ -118,22 +143,34 @@ jobs:
           - { os: ubuntu-latest, target: x86_64, platform: musllinux_1_2 }
           - { os: ubuntu-24.04-arm, target: aarch64, platform: musllinux_1_2 }
           - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: bindings/python
           target: ${{ matrix.target }}
           args: --locked --release --out ../../wheels
           manylinux: ${{ matrix.platform }}
+      - name: Normalize workspace identifiers in wheel metadata
+        shell: bash
+        run: python scripts/portable-wheel.py wheels/*.whl
+      - name: Verify native Python library and CLI
+        if: matrix.platform != 'musllinux_1_2'
+        shell: bash
+        run: |
+          python -m pip install --no-index --no-deps wheels/*.whl
+          python tests/installed.py
       - name: Verify Alpine install
         if: matrix.platform == 'musllinux_1_2'
         run: |
-          docker run --rm -v "$PWD/wheels:/wheels:ro" python:3.12-alpine \
-            sh -ec 'pip install --no-index /wheels/*.whl && tapelint --version'
+          docker run --rm --network none -v "$PWD:/src:ro" python:3.12-alpine \
+            sh -ec 'pip install --no-index --no-deps /src/wheels/*.whl && python /src/tests/installed.py'
       - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.target }}-${{ matrix.platform || 'native' }}
@@ -168,6 +205,37 @@ jobs:
           path: dist/*.tgz
           if-no-files-found: error
 
+  installed-node:
+    needs: npm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, package: darwin-arm64 }
+          - { os: macos-15-intel, package: darwin-x64 }
+          - { os: ubuntu-latest, package: linux-x64-gnu }
+          - { os: ubuntu-24.04-arm, package: linux-arm64-gnu }
+          - { os: windows-latest, package: win32-x64-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm
+          path: dist
+      - name: Verify native Node library and CLI
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.package }}
+        run: |
+          mkdir installed
+          cd installed
+          npm install --offline --ignore-scripts --no-audit --no-fund ../dist/tapelint-[0-9]*.tgz ../dist/tapelint-"$PLATFORM"-*.tgz
+          node ../tests/installed.cjs
+
   editor:
     needs: version
     runs-on: ubuntu-latest
@@ -186,7 +254,7 @@ jobs:
 
   github-release:
     if: github.event_name == 'push' && github.event.created
-    needs: [npm, wheels, editor, pypi-config, crates-config]
+    needs: [verify, installed-node, wheels, editor, pypi-config, crates-config]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -237,15 +305,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v8
         with:
           name: npm
           path: dist
       - name: Publish native packages before the wrapper
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          set -eu
+          node -e 'const [major, minor, patch] = process.argv[1].split(".").map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) throw Error("npm 11.5.1+ required for trusted publishing")' "$(npm --version)"
           for package in ./dist/tapelint-[a-z]*.tgz ./dist/tapelint-[0-9]*.tgz; do
             npm publish "$package" --provenance --access public
           done
@@ -262,7 +329,7 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
-          for crate in tapelint-core tapelint-parsers tapelint-probe tapelint-cli; do
+          for crate in tapelint-core tapelint-parsers tapelint-eval tapelint-probe tapelint-cli; do
             if ! result=$(cargo publish --locked -p "$crate" 2>&1); then
               echo "$result"
               grep -q "already exists on crates.io index" <<< "$result" || exit 1

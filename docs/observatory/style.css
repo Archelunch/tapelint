@@ -1,0 +1,101 @@
+:root {
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ink: #18272e;
+  --muted: #50626d;
+  --rule: #cbd5d8;
+  --blue: #204acc;
+  color: var(--ink);
+  background: #f8f9f7;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; }
+body { margin: auto; max-width: 1460px; padding: 0 clamp(16px, 5vw, 80px) 42px; }
+header, .brand, #legend, #legend span, #controls, #summary { display: flex; align-items: center; }
+header { padding: 22px 0; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--ink); }
+.brand { font-size: 22px; letter-spacing: -.05em; gap: 10px; }
+.brand i { width: 24px; height: 21px; transform: skewX(-22deg); background: repeating-linear-gradient(90deg,var(--blue) 0 5px,transparent 5px 9px); }
+#source { font-weight: 600; color: var(--blue); font-size: 14px; text-align: right; }
+h1 { margin: 38px 0 12px; font-size: clamp(34px, 5vw, 65px); letter-spacing: -.055em; line-height: 1.04; }
+h2, p, dl { margin: 0; }
+h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.03em; }
+p, #summary, #legend, th, dt, .sub { color: var(--muted); }
+.intro { max-width: 70ch; font-size: 17px; }
+#controls { margin: 30px 0 20px; gap: 12px; align-items: end; flex-wrap: wrap; }
+label { font-size: 14px; font-weight: 600; flex: 1 1 152px; }
+label:has(input) { flex: 2 1 210px; }
+input, select, #reset { font-family: inherit; font-size: 16px; font-weight: 400; color: inherit; height: 42px; background: white; border: 1px solid #a4b2b7; border-radius: 5px; padding: 0 10px; }
+select, input { display: block; width: 100%; margin-top: 6px; }
+select, button, summary { cursor: pointer; }
+#reset { background: none; border-color: transparent; color: var(--blue); font-weight: 600; }
+#reset:hover { text-decoration: underline; }
+#summary { border-block: 1px solid var(--rule); padding: 20px 0; margin-bottom: 34px; font-size: 14px; gap: 16px; }
+#summary div { flex: 1; }
+#summary b { display: block; color: var(--ink); font-size: clamp(25px, 3vw, 34px); letter-spacing: -.04em; line-height: 1.2; margin-bottom: 4px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 28%); gap: 32px; align-items: start; }
+#range, #empty { font-size: 14px; margin: 7px 0 16px; }
+#legend { gap: 8px 14px; flex-wrap: wrap; font-size: 13px; margin-bottom: 18px; }
+#legend span { gap: 5px; }
+#legend b, .tile { display: inline-grid; place-items: center; border: 0; border-radius: 4px; font: 700 13px/1 monospace; width: 20px; height: 20px; }
+.preserved { background: #a9e5cb; color: #114e3d; }
+.alphabetical { background: #284dc1; color: #fff; }
+.required_order { background: #f8cd7c; color: #613800; }
+.mixed { background: #d8c4ef; color: #4d2d65; }
+.incomplete { background: #dce2e7; color: #435564; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { padding: 10px 4px; text-align: center; border-bottom: 1px solid var(--rule); }
+th:first-child { text-align: left; padding-left: 0; }
+thead th { font-weight: 500; white-space: nowrap; font-size: 12px; }
+tbody th { min-width: 145px; max-width: 270px; overflow-wrap: anywhere; color: var(--ink); }
+.sub { font-weight: 400; display: block; font-size: 13px; }
+.tile { height: 36px; width: 100%; min-width: 33px; }
+button.tile:is(:hover,[aria-pressed="true"]) { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible, button.tile:focus-visible { outline: 3px solid #a64800; outline-offset: 2px; }
+.gap { color: var(--muted); }
+aside { background: #fff; border-top: 3px solid var(--blue); padding: 18px; box-shadow: 0 2px 9px #18335c0c; overflow-wrap: anywhere; }
+aside p { font-size: 14px; margin: 6px 0 12px; }
+aside .stamp { margin: 0 0 10px; color: var(--blue); font-weight: 600; font-size: 13px; }
+dl { font-size: 14px; display: grid; grid-template-columns: 1fr auto; gap: 7px; }
+dd { margin: 0; text-align: right; font-weight: 600; }
+details { border-top: 1px solid var(--rule); padding-top: 18px; margin-top: 32px; }
+summary { font-weight: 600; }
+details p { max-width: 76ch; margin-top: 16px; }
+.back { display: none; }
+@media (min-width: 1031px) and (min-height: 620px) {
+  aside { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+}
+@media (max-width: 1030px) {
+  .back { display: inline-block; color: var(--blue); padding: 6px 0; background: none; border: none; font: inherit; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  aside { max-width: 600px; }
+}
+@media (max-width: 680px) {
+  #controls, #summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #reset { padding: 0; text-align: left; height: 28px; }
+  .workspace { gap: 18px; }
+  #source { font-size: 12px; }
+  #summary { margin-bottom: 24px; }
+  tbody th { position: sticky; left: 0; background: #f8f9f7; min-width: 114px; max-width: 140px; }
+}
+a, .view { color: var(--blue); }
+#demo-note { font-size: 14px; margin-top: 10px; }
+#trace { margin-top: 36px; }
+#trace h2 { scroll-margin-top: 20px; }
+#trace .caption { font-size: 14px; margin: 6px 0 14px; }
+#trace details { margin: 0; padding: 12px 0; font-size: 14px; }
+#trace summary { display: grid; grid-template-columns: minmax(140px, 1fr) 1fr 1fr; gap: 8px; align-items: baseline; }
+#trace summary strong::before { content: "+ "; color: var(--blue); }
+#trace details[open] strong::before { content: "− "; }
+#trace summary span:last-child { font-weight: 400; color: var(--muted); }
+#trace details:last-child summary { display: list-item; color: var(--blue); }
+#trace .pass { color: #14624b; }
+#trace .fail { color: #973b17; }
+#trace code { display: block; font-size: 13px; margin: 3px 0 8px; overflow-wrap: anywhere; }
+#trace details p { margin-top: 8px; }
+#reproduce pre { overflow-x: auto; padding: 14px; background: white; }
+.view { padding: 6px 0; margin-right: 12px; border: none; background: transparent; font: inherit; font-weight: 600; }
+.view:hover, #trace summary:hover { text-decoration: underline; }
+@media (max-width: 550px) {
+  #trace summary { grid-template-columns: 1fr auto; gap: 2px 8px; }
+  #trace summary span:last-child { grid-column: 2; text-align: right; font-size: 12px; }
+}

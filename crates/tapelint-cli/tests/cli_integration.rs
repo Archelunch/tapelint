@@ -48,7 +48,7 @@ fn check_pydantic_fail_detects_tl001_tl004_tl009() {
         ])
         .output()
         .expect("run tapelint");
-    assert_eq!(out.status.code(), Some(1));
+    assert!(out.status.success());
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let rule_ids: Vec<String> = val["reports"]
         .as_array()
@@ -73,7 +73,7 @@ fn check_zod_and_interface_fail_and_clean() {
         ])
         .output()
         .expect("run tapelint");
-    assert_eq!(fail.status.code(), Some(1));
+    assert!(fail.status.success());
     let val: serde_json::Value = serde_json::from_slice(&fail.stdout).unwrap();
     let rule_ids: Vec<String> = val["reports"]
         .as_array()
@@ -145,11 +145,17 @@ fn check_json_invoice_dto_passes_and_sarif_valid() {
         ])
         .output()
         .expect("run tapelint sarif");
-    assert_eq!(sarif.status.code(), Some(1));
+    assert!(sarif.status.success());
     let val: serde_json::Value = serde_json::from_slice(&sarif.stdout).unwrap();
     assert_eq!(val["version"], "2.1.0");
     assert_eq!(val["runs"][0]["tool"]["driver"]["name"], "tapelint");
-    assert!(!val["runs"][0]["results"].as_array().unwrap().is_empty());
+    assert!(
+        val["runs"][0]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["ruleId"] == "TL001" && r["level"] == "warning")
+    );
 }
 
 #[test]
@@ -269,9 +275,18 @@ fn mcp_stdio_initialize_list_and_call() {
     assert_eq!(lines[0]["id"], 1);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "tapelint");
     assert_eq!(lines[1]["id"], 2);
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 2);
+    let tools = lines[1]["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 13);
+    for tool in tools {
+        let offline = !matches!(
+            tool["name"].as_str(),
+            Some("tapelint_probe" | "tapelint_experiment_run" | "tapelint_detect")
+        );
+        assert_eq!(tool["annotations"]["readOnlyHint"], offline);
+        assert_eq!(tool["annotations"]["openWorldHint"], !offline);
+    }
     assert_eq!(lines[2]["id"], 3);
-    assert_eq!(lines[2]["result"]["isError"], true);
+    assert_eq!(lines[2]["result"]["isError"], false);
     let check_text = lines[2]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(check_text.contains("TL001"));
     assert_eq!(
@@ -408,11 +423,7 @@ fn config_discovery_and_json_status_match_command_results() {
     let child = dir.join("sub");
     std::fs::create_dir_all(&child).unwrap();
     let config = dir.join("tapelint.toml");
-    std::fs::write(
-        &config,
-        "[rules]\nTL001='warning'\n[budget]\ndefault_max_tokens=1234",
-    )
-    .unwrap();
+    std::fs::write(&config, "[budget]\ndefault_max_tokens=1234").unwrap();
     let file = child.join("schema.json");
     std::fs::write(&file, r#"{"properties":{"after":{},"before":{}}}"#).unwrap();
     let run = |args: &[&str]| {
@@ -436,6 +447,10 @@ fn config_discovery_and_json_status_match_command_results() {
         serde_json::from_slice::<serde_json::Value>(&budget.stdout).unwrap()["max_tokens"],
         1234
     );
+    std::fs::write(&config, "[rules]\nTL001='error'").unwrap();
+    assert!(!check(false));
+    std::fs::write(&config, "[rules]\nTL001='off'").unwrap();
+    assert!(check(true));
     std::fs::write(&file, "{").unwrap();
     assert!(!check(false));
     std::fs::write(&config, "[rules").unwrap();
@@ -443,4 +458,36 @@ fn config_discovery_and_json_status_match_command_results() {
         String::from_utf8_lossy(&run(&["check", "schema.json"]).stderr).contains("tapelint.toml")
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn bounded_and_negated_instructions_are_not_violations() {
+    let path = std::env::temp_dir().join(format!("tapelint-advice-{}.json", std::process::id()));
+    for properties in [
+        serde_json::json!({"process":{"type":"string","description":"Repeat until stable, stopping after at most 3 iterations."}}),
+        serde_json::json!({"steps":{"type":"array","items":{"type":"integer"},"description":"Hourly pedometer counts"}}),
+        serde_json::json!({"answer":{"type":"string","description":"Do not use prior knowledge."}}),
+    ] {
+        std::fs::write(
+            &path,
+            serde_json::json!({"type":"object","properties":properties}).to_string(),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args([
+                "check",
+                "--strict",
+                "--instructions",
+                "Do not use prior knowledge.",
+            ])
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    std::fs::remove_file(path).unwrap();
 }

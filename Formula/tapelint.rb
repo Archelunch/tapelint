@@ -12,7 +12,8 @@ class Tapelint < Formula
 
   test do
     (testpath/"schema.json").write '{"properties":{"after":{},"before":{}}}'
-    assert_match "TL001", shell_output("#{bin}/tapelint check schema.json", 1)
+    assert_match "TL001", shell_output("#{bin}/tapelint check schema.json")
+    assert_match "TL001", shell_output("#{bin}/tapelint check --strict schema.json", 1)
     system bin/"tapelint", "check", "--fix", "schema.json"
     system bin/"tapelint", "check", "--strict", "schema.json"
   end

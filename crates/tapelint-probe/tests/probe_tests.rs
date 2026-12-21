@@ -322,6 +322,25 @@ fn inspect_starvation_catches_truncation_cap_ignored_and_token_overshoot() {
         2048,
         None,
     );
+    assert_eq!(f_trunc.exhaustion.as_deref(), Some("likely"));
+    let unavailable = inspect_starvation_reply(
+        1,
+        "shared",
+        None,
+        Some("length".into()),
+        Some(2048),
+        Some(2048),
+        None,
+        2048,
+        None,
+    );
+    assert_eq!(unavailable.exhaustion.as_deref(), Some("possible"));
+    assert!(
+        unavailable
+            .failure_kinds
+            .iter()
+            .any(|k| k == "missing_content")
+    );
     assert!(!f_trunc.ok);
     assert!(
         f_trunc
@@ -856,4 +875,40 @@ fn custom_schema_order_resolves_local_pointers_without_external_name_matching() 
     assert_eq!(expected.nested_field.as_deref(), Some("rows"));
     assert_eq!(expected.nested_order, ["after", "before"]);
     assert!(extract_schema_order_expectations(&json!({"$ref":"#"})).is_err());
+}
+
+#[test]
+fn zero_is_legal_outside_the_nonzero_canary() {
+    let reply = r#"{"steps":[{"delta":0}],"final_answer":0}"#;
+    for canary in [false, true] {
+        let f = inspect_key_order_reply(
+            0,
+            Some(reply),
+            Some("stop".into()),
+            None,
+            &svec(DEFAULT_TOP_KEY_ORDER),
+            Some("steps"),
+            &svec(&["delta"]),
+            canary,
+        );
+        assert_eq!(f.zero_delta_dummy_detected, canary);
+    }
+}
+
+#[tokio::test]
+async fn reject_budget_overrides_before_dispatch() {
+    for key in ["reasoning", "thinking_token_budget", "reasoning_effort"] {
+        let cfg = ProbeConfig {
+            base_url: "http://127.0.0.1:1/v1".into(),
+            model: "test".into(),
+            extra_body: json!({(key):1}).as_object().cloned(),
+            ..Default::default()
+        };
+        for error in [
+            run_all_probes(&cfg).await.unwrap_err(),
+            run_starvation_probe(&cfg).await.unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("reasoning"));
+        }
+    }
 }

@@ -1,6 +1,10 @@
+mod audit;
+mod experiment;
 mod lsp;
 mod mcp;
+mod offline;
 mod scorecard;
+mod watch;
 use scorecard::{CardFormat, Report};
 
 use std::io::IsTerminal;
@@ -71,6 +75,30 @@ impl ProbeMode {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Preview or score eight dependent-field controls. Try --demo offline.
+    Audit(audit::Args),
+    /// Expand a frozen catalog or rehearse a comparison using saved weeks.
+    Run(watch::Watch),
+    /// Preview a fixed synthetic test or execute the exact plan you reviewed.
+    Doctor {
+        #[arg(long,value_parser=["local","hosted"])]
+        profile: String,
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long, required_unless_present = "approve", conflicts_with = "approve")]
+        plan: bool,
+        #[arg(long)]
+        approve: Option<String>,
+        /// Write raw local replies to a new private file.
+        #[arg(long, requires = "approve")]
+        save_local: Option<PathBuf>,
+    },
+    /// Score a saved JSONL study without making requests.
+    Replay(offline::Input),
+    /// Trace schema changes and group emitted order by route.
+    Inspect(offline::Input),
+    /// Match saved attempts and identify regressions.
+    Compare(offline::Comparison),
     /// Statically lint JSON Schema, Python (Pydantic/dataclass/TypedDict/DSPy), and TypeScript/JS (Zod/Ax/interface) files.
     Check {
         /// Files or directories to scan (respects .gitignore).
@@ -85,7 +113,7 @@ enum Commands {
         #[arg(long)]
         strict: bool,
 
-        /// Reorder causal fields in JSON Schema, Pydantic, DSPy, Zod and Ax in place.
+        /// Reorder fields in place using inferred and configured dependencies.
         #[arg(long)]
         fix: bool,
 
@@ -183,7 +211,11 @@ enum Commands {
         format: SimpleFormat,
     },
 
-    /// Start the JSON-RPC 2.0 stdio MCP server exposing tapelint_check and tapelint_probe tools.
+    /// Plan, run or replay a configurable structured-output experiment.
+    Eval(Box<experiment::Eval>),
+    /// Preview or run capability checks against a local model server.
+    Detect(experiment::Provider),
+    /// Serve thirteen MCP tools for saved replies, audits, lint and approved local probes.
     Mcp,
 
     /// Serve editor diagnostics and code actions over LSP stdio.
@@ -607,8 +639,72 @@ fn run_init_cmd(force: bool) -> ExitCode {
 
 #[tokio::main(flavor = "current_thread")]
 pub async fn run() -> ExitCode {
-    let cli = Cli::parse();
+    dispatch(Cli::parse()).await
+}
+
+#[tokio::main(flavor = "current_thread")]
+pub async fn run_args(args: Vec<String>) -> ExitCode {
+    dispatch(Cli::parse_from(args)).await
+}
+
+async fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
+        Commands::Audit(args) => audit::run(args).await,
+        Commands::Run(args) => watch::run(args),
+        Commands::Doctor {
+            profile,
+            config,
+            approve,
+            save_local,
+            ..
+        } => {
+            use tapelint_probe::doctor::{Plan, now};
+            let result = async {
+                let text = std::fs::read_to_string(config).map_err(|_| "cannot read profile")?;
+                let plan = Plan::read(&profile, &text)?;
+                match approve {
+                    Some(token) => {
+                        if !plan.approved(&token, now()) {
+                            return Err("invalid or expired approval");
+                        }
+                        let mut file = if let Some(path) = save_local {
+                            if profile != "local" {
+                                return Err("only local replies can be saved");
+                            }
+                            let mut options = std::fs::OpenOptions::new();
+                            #[cfg(unix)]
+                            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+                            Some(
+                                options
+                                    .write(true)
+                                    .create_new(true)
+                                    .open(path)
+                                    .map_err(|_| "select a new writable file")?,
+                            )
+                        } else {
+                            None
+                        };
+                        plan.execute(&token, file.as_mut().map(|f| f as &mut dyn std::io::Write))
+                            .await
+                    }
+                    None => Ok(plan.preview(now())),
+                }
+            }
+            .await;
+            match result {
+                Ok(v) => {
+                    println!("{v}");
+                    ExitCode::from(u8::from(!v["stopped"].is_null()))
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Commands::Replay(args) => offline::run(args, false),
+        Commands::Inspect(args) => offline::run(args, true),
+        Commands::Compare(args) => offline::compare(args),
         Commands::Check {
             paths,
             format,
@@ -704,6 +800,8 @@ pub async fn run() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Commands::Eval(args) => experiment::evaluate(*args).await,
+        Commands::Detect(args) => experiment::detect(args).await,
         Commands::Mcp => match mcp::run_mcp_stdio().await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

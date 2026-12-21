@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tapelint"
+  short_description: "Trace and compare saved structured model replies"
+  default_prompt: "Use $tapelint to diagnose a saved structured reply and suggest one regression test."

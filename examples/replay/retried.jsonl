@@ -1,0 +1,2 @@
+{"version":1,"case":{"id":"refund","schema":{"type":"object"},"targets":["/total"],"expected":{"total":5,"delta":0}},"attempt":{"index":0,"raw":"{\"total\": 3, \"delta\": -7}"}}
+{"version":1,"case":{"id":"refund","schema":{"type":"object"},"targets":["/total"],"expected":{"total":5,"delta":0}},"attempt":{"index":1,"raw":"{\"total\": 5, \"delta\": 0}","application":{"total":4,"delta":0}}}

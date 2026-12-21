@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "tapelint"
 version = "0.2.0"
-description = "Fast static linter and live wire-order probe for LLM structured-output schemas"
+description = "Evaluate saved LLM replies, compare regressions, trace JSON field order and lint structured output schemas."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
@@ -35,8 +35,13 @@ Homepage = "https://github.com/Archelunch/tapelint"
 Repository = "https://github.com/Archelunch/tapelint"
 Issues = "https://github.com/Archelunch/tapelint/issues"
 
+[project.scripts]
+tapelint = "tapelint:main"
+
 [tool.maturin]
-bindings = "bin"
-manifest-path = "../../crates/tapelint-cli/Cargo.toml"
-profile = "release"
+bindings = "pyo3"
+features = ["python"]
+module-name = "tapelint._native"
+python-source = "."
 strip = true
+exclude = ["**/__pycache__/**", "**/*.pyc", "tapelint/_native.so", "tapelint/_native.pyd"]

@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "prompt": "Route payment issues to billing and login issues to access. Mark urgent only for a blocked user. Copy the ticket ID. {input}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "ticket": {
+        "type": "string"
+      },
+      "team": {
+        "type": "string",
+        "enum": [
+          "billing",
+          "access"
+        ]
+      },
+      "urgent": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ticket",
+      "team",
+      "urgent"
+    ],
+    "additionalProperties": false
+  },
+  "answer_fields": [
+    "team"
+  ],
+  "variants": [
+    "original",
+    "answer_first",
+    "alphabetical"
+  ],
+  "checks": [
+    "schema",
+    "full",
+    {
+      "name": "ticket_matches",
+      "op": "input",
+      "path": "/ticket",
+      "from": "/ticket"
+    }
+  ],
+  "dataset": [
+    {
+      "id": "support-1",
+      "input": {
+        "ticket": "T0",
+        "text": "I cannot log in and am blocked."
+      },
+      "expected": {
+        "ticket": "T0",
+        "team": "access",
+        "urgent": true
+      }
+    },
+    {
+      "id": "support-2",
+      "input": {
+        "ticket": "T1",
+        "text": "I need a duplicate invoice."
+      },
+      "expected": {
+        "ticket": "T1",
+        "team": "billing",
+        "urgent": false
+      }
+    },
+    {
+      "id": "support-3",
+      "input": {
+        "ticket": "T2",
+        "text": "My payment was rejected and I am blocked."
+      },
+      "expected": {
+        "ticket": "T2",
+        "team": "billing",
+        "urgent": true
+      }
+    },
+    {
+      "id": "support-4",
+      "input": {
+        "ticket": "T3",
+        "text": "How do I change my password?"
+      },
+      "expected": {
+        "ticket": "T3",
+        "team": "access",
+        "urgent": false
+      }
+    }
+  ],
+  "controls": [
+    {
+      "id": "support-1",
+      "output": {
+        "ticket": "T0",
+        "team": "billing",
+        "urgent": true
+      },
+      "should_pass": false
+    },
+    {
+      "id": "support-2",
+      "output": {
+        "ticket": "T0",
+        "team": "billing",
+        "urgent": false
+      },
+      "should_pass": false
+    },
+    {
+      "id": "support-3",
+      "output": {
+        "ticket": "T2",
+        "team": "billing",
+        "urgent": false
+      },
+      "should_pass": false
+    }
+  ]
+}

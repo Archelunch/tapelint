@@ -20,16 +20,24 @@ exports.run = async () => {
   await waitFor(() => issues().length > 0, "Missing Tapelint diagnostic");
   const [issue] = issues();
   assert.equal(issue.code, "TL001");
+  assert.equal(issue.severity, vscode.DiagnosticSeverity.Warning);
   assert.equal(issue.range.start.line, 11);
   const actions = await vscode.commands.executeCommand(
     "vscode.executeCodeActionProvider", uri, issue.range, "quickfix"
   );
-  const action = actions.find((a) => a.title.includes("Reorder causal fields"));
+  const action = actions.find((a) => a.title.includes("Reorder fields in this declaration"));
   assert.ok(action?.edit, "Missing Tapelint edit");
   assert.ok(await vscode.workspace.applyEdit(action.edit));
   await waitFor(() => !issues().length, "Stale diagnostics after edit");
   assert.ok(document.isDirty);
   const props = JSON.parse(document.getText()).properties.steps.items.properties;
   assert.deepEqual(Object.keys(props), ["lhs", "op", "rhs", "result"]);
+  if (process.env.TAPELINT_TEST_REPLAY) {
+    const replay = vscode.Uri.file(process.env.TAPELINT_TEST_REPLAY);
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(replay));
+    await waitFor(() => vscode.languages.getDiagnostics(replay).some(
+      d => d.source === "tapelint" && d.message.includes("/steps/0/delta")
+    ), "Missing saved-reply diagnostic");
+  }
   console.log("Tapelint editor check passed", vscode.env.appName, vscode.version);
 };

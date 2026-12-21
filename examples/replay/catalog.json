@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "date": "2026-03-01",
+  "phase": "discovery",
+  "routes": [
+    {
+      "model": "example",
+      "provider": "route-a",
+      "levels": [
+        "default"
+      ],
+      "baseline": "default",
+      "numeric": false
+    }
+  ]
+}

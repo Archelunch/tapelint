@@ -20,77 +20,88 @@ pub struct RuleMeta {
     pub help_text: &'static str,
 }
 
+const TL001: RuleMeta = RuleMeta {
+    id: "TL001",
+    name: "L1_ALPHABETICAL_ORDER",
+    default_severity: LintSeverity::Warning,
+    short_description: "Alphabetical fields place a likely output before supporting fields",
+    help_text: "Field names suggest a dependency. Check the request and raw reply to see which order reaches your application. Compare accuracy on the same cases before adopting a change.",
+};
+
+const TL002: RuleMeta = RuleMeta {
+    id: "TL002",
+    name: "L1_NESTED_CAUSAL_ORDER",
+    default_severity: LintSeverity::Warning,
+    short_description: "Nested object declares a likely output before an input",
+    help_text: "If the output depends on the input, test an input-first copy on the same cases and compare order and accuracy.",
+};
+
+const TL003: RuleMeta = RuleMeta {
+    id: "TL003",
+    name: "L1_NESTED_POSTHOC_JUSTIFICATION",
+    default_severity: LintSeverity::Info,
+    short_description: "Nested justification/rule field appears after computed fields",
+    help_text: "Try moving a rule earlier only when it selects a branch used in the calculation. An explanation can follow the result.",
+};
+
+const TL004: RuleMeta = RuleMeta {
+    id: "TL004",
+    name: "L1_ORDER_HAZARD",
+    default_severity: LintSeverity::Warning,
+    short_description: "Top-level auxiliary reasoning field declared after target field",
+    help_text: "If the raw reply follows declaration order, test a copy with supporting fields first and compare answer accuracy.",
+};
+
+const TL005: RuleMeta = RuleMeta {
+    id: "TL005",
+    name: "L2_CONCLUSION_COLLAPSE",
+    default_severity: LintSeverity::Warning,
+    short_description: "Auxiliary step collapses derivation into a bare scalar or conclusion",
+    help_text: "Use textual/structured derivation entries that carry explicit operands rather than scalar or conclusion-only intermediate fields.",
+};
+
+const TL006: RuleMeta = RuleMeta {
+    id: "TL006",
+    name: "L3_OPERAND_OMISSION",
+    default_severity: LintSeverity::Warning,
+    short_description: "Reasoning field asks for terse output without naming required operands",
+    help_text: "Specify which operands each step must include.",
+};
+
+const TL007: RuleMeta = RuleMeta {
+    id: "TL007",
+    name: "L5_UNBOUNDED_LOOP",
+    default_severity: LintSeverity::Warning,
+    short_description: "Iteration may need an explicit stopping bound",
+    help_text: "Bound iteration explicitly (for example, one entry per input item or at most N passes) to avoid runaway token generation and truncation.",
+};
+
+const TL008: RuleMeta = RuleMeta {
+    id: "TL008",
+    name: "C1_PROMPT_SCHEMA_CONFLICT",
+    default_severity: LintSeverity::Warning,
+    short_description: "Check for conflicting prompt and schema instructions",
+    help_text: "Keep commentary rules, missing-value sentinels (null vs 'none'), and evidence constraints consistent between prompt and schema.",
+};
+
+const TL009: RuleMeta = RuleMeta {
+    id: "TL009",
+    name: "C2_HARD_CONSTRAINT_ON_REASONING",
+    default_severity: LintSeverity::Warning,
+    short_description: "Hard length/pattern constraint placed on auxiliary reasoning field",
+    help_text: "Keep required constraints. For optional limits, test a copy with guidance in the description and compare delivery and accuracy.",
+};
+
+const TL010: RuleMeta = RuleMeta {
+    id: "TL010",
+    name: "D1_DECODER_HAZARD",
+    default_severity: LintSeverity::Warning,
+    short_description: "Schema uses nesting or union constructs fragile in guided decoders",
+    help_text: "Check schema acceptance and latency on the decoder you use before simplifying nested or multi-branch schemas.",
+};
+
 pub const ALL_RULES: &[RuleMeta] = &[
-    RuleMeta {
-        id: "TL001",
-        name: "L1_ALPHABETICAL_ORDER",
-        default_severity: LintSeverity::Error,
-        short_description: "Alphabetical key sorting inverts causal computation order",
-        help_text: "A multi-field computation or decision object has keys in strict alphabetical order that emit outputs before inputs/operands. Reorder keys causally (inputs/operands before outputs) and ensure serializers/routers preserve key order.",
-    },
-    RuleMeta {
-        id: "TL002",
-        name: "L1_NESTED_CAUSAL_ORDER",
-        default_severity: LintSeverity::Error,
-        short_description: "Nested object declares output key before input/operand key",
-        help_text: "The output appears before the fields it depends on. Move the inputs earlier.",
-    },
-    RuleMeta {
-        id: "TL003",
-        name: "L1_NESTED_POSTHOC_JUSTIFICATION",
-        default_severity: LintSeverity::Info,
-        short_description: "Nested justification/rule field appears after computed fields",
-        help_text: "Advisory check: move rule/reason/rationale earlier only when it selects a conditional branch used by the computed field. For unconditional arithmetic, post-hoc rationale can remain last.",
-    },
-    RuleMeta {
-        id: "TL004",
-        name: "L1_ORDER_HAZARD",
-        default_severity: LintSeverity::Warning,
-        short_description: "Top-level auxiliary reasoning field declared after target field",
-        help_text: "Place the supporting fields before the answer if the decoder follows declaration order.",
-    },
-    RuleMeta {
-        id: "TL005",
-        name: "L2_CONCLUSION_COLLAPSE",
-        default_severity: LintSeverity::Error,
-        short_description: "Auxiliary step collapses derivation into a bare scalar or conclusion",
-        help_text: "Use textual/structured derivation entries that carry explicit operands rather than scalar or conclusion-only intermediate fields.",
-    },
-    RuleMeta {
-        id: "TL006",
-        name: "L3_OPERAND_OMISSION",
-        default_severity: LintSeverity::Warning,
-        short_description: "Reasoning field asks for terse output without naming required operands",
-        help_text: "Specify which operands each step must include.",
-    },
-    RuleMeta {
-        id: "TL007",
-        name: "L5_UNBOUNDED_LOOP",
-        default_severity: LintSeverity::Error,
-        short_description: "Field description specifies unbounded fixpoint iteration",
-        help_text: "Bound iteration explicitly (for example, one entry per input item or at most N passes) to avoid runaway token generation and truncation.",
-    },
-    RuleMeta {
-        id: "TL008",
-        name: "C1_PROMPT_SCHEMA_CONFLICT",
-        default_severity: LintSeverity::Error,
-        short_description: "Prompt instructions contradict schema field contract",
-        help_text: "Keep commentary rules, missing-value sentinels (null vs 'none'), and evidence constraints consistent between prompt and schema.",
-    },
-    RuleMeta {
-        id: "TL009",
-        name: "C2_HARD_CONSTRAINT_ON_REASONING",
-        default_severity: LintSeverity::Error,
-        short_description: "Hard length/pattern constraint placed on auxiliary reasoning field",
-        help_text: "Remove hard maxLength/minLength/pattern/maxItems constraints from reasoning/justification fields and express soft budgets in descriptions instead.",
-    },
-    RuleMeta {
-        id: "TL010",
-        name: "D1_DECODER_HAZARD",
-        default_severity: LintSeverity::Warning,
-        short_description: "Schema uses nesting or union constructs fragile in guided decoders",
-        help_text: "Deep nesting (> 3), recursive $ref, multi-branch allOf, and multi-way unions can bloat or break XGrammar/Outlines constrained decoding.",
-    },
+    TL001, TL002, TL003, TL004, TL005, TL006, TL007, TL008, TL009, TL010,
 ];
 
 const CONCLUSION_TOKENS: &[&str] = &[
@@ -481,6 +492,13 @@ static UNBOUNDED_LOOP_RE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
+static LOOP_BOUND_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:at most|up to|(?:max(?:imum)?|limit)(?: of)?|stop(?:ping)? after)\s+[0-9]+\s+(?:passes|steps?|iterations?|rounds?|times?|cycles?)\b").expect("valid regex")
+});
+static FORBID_KNOWLEDGE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:(?:do not|never|don't)\s+use|without(?: using)?|avoid(?: using)?|no)\s+(?:prior|world|general|external|internal)\s+knowledge\b").expect("valid regex")
+});
+
 static NO_COMMENTARY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(?:no\s+(?:commentary|prose|explanation|markdown|extra\s+text)|only\s+(?:a\s+single\s+)?json|bare\s+(?:json|yaml|data)|strict\s+json)\b",
@@ -513,7 +531,7 @@ static EVIDENCE_ONLY_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 static EXTERNAL_KNOWLEDGE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:prior\s+knowledge|world\s+knowledge|general\s+knowledge|internal\s+knowledge)\b",
+        r"(?i)\b(?:prior\s+knowledge|world\s+knowledge|general\s+knowledge|internal\s+knowledge|external\s+knowledge)\b",
     )
     .expect("valid regex")
 });
@@ -697,13 +715,10 @@ pub(crate) fn is_strictly_alphabetical(fields: &[SchemaField]) -> bool {
             .is_sorted_by(|a, b| a < b)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn make_issue(
     doc: &SchemaDocument,
     span: Option<&SourceSpan>,
-    rule_id: &str,
-    rule_name: &str,
-    severity: LintSeverity,
+    rule: &RuleMeta,
     field_path: Option<String>,
     message: String,
     suggestion: String,
@@ -716,9 +731,9 @@ fn make_issue(
     let line = effective_span.map(|s| s.line);
     let col = effective_span.map(|s| s.col);
     LintIssue {
-        rule_id: rule_id.to_string(),
-        rule_name: rule_name.to_string(),
-        severity,
+        rule_id: rule.id.to_string(),
+        rule_name: rule.name.to_string(),
+        severity: rule.default_severity,
         file,
         line,
         col,
@@ -741,15 +756,13 @@ fn check_tl004_order_hazard(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL004",
-                "L1_ORDER_HAZARD",
-                LintSeverity::Warning,
+                &TL004,
                 Some(f.name.clone()),
                 format!(
                     "Auxiliary reasoning field '{}' is declared after target field '{}'.",
                     f.name, target.name
                 ),
-                "Move the supporting fields before the answer and test the result on your model."
+                "Try supporting fields first in a copy. Compare raw reply order and answer accuracy on the same cases."
                     .to_string(),
                 1.0,
             ));
@@ -780,15 +793,13 @@ fn check_tl001_tl002_tl003_causal_order(
             issues.push(make_issue(
                 doc,
                 span,
-                "TL001",
-                "L1_ALPHABETICAL_ORDER",
-                LintSeverity::Error,
+                &TL001,
                 None,
                 format!(
                     "Top-level keys {names:?} are sorted alphabetically, placing output '{out_k}' before '{in_k}'."
                 ),
-                "Declare input and derivation keys before output keys (for example, 'steps' before 'final_answer') and verify your serializer and API router preserve wire key order.".to_string(),
-                2.0,
+                "Try inputs first in a copy. Compare raw reply order and answer accuracy on the same cases.".to_string(),
+                1.0,
             ));
         }
     }
@@ -838,31 +849,27 @@ fn check_tl001_tl002_tl003_causal_order(
             issues.push(make_issue(
                 doc,
                 span,
-                "TL001",
-                "L1_ALPHABETICAL_ORDER",
-                LintSeverity::Error,
+                &TL001,
                 Some(obj_path.clone()),
                 format!(
                     "Nested object '{obj_path}' has keys {names:?} in strict alphabetical order where {detail}."
                 ),
-                "Declare the inputs and operation before their result.".to_string(),
-                2.0,
+                "If the earlier field depends on a later one, test a copy with inputs first. Compare raw reply order and accuracy on the same cases.".to_string(),
+                1.0,
             ));
         } else if let Some((out_k, in_k, span)) = inversion {
             issues.push(make_issue(
                 doc,
                 span.or(parent_field.span.as_ref()),
-                "TL002",
-                "L1_NESTED_CAUSAL_ORDER",
-                LintSeverity::Error,
+                &TL002,
                 Some(format!("{obj_path}.{out_k}")),
                 format!(
                     "Nested object '{obj_path}' declares output key '{out_k}' before input/operand key '{in_k}'."
                 ),
                 format!(
-                    "Move '{in_k}' before '{out_k}' inside '{obj_path}' so autoregressive decoding emits operands before the computed result."
+                    "Try '{in_k}' before '{out_k}' in a copy of '{obj_path}'. Compare raw reply order and accuracy on the same cases."
                 ),
-                2.0,
+                1.0,
             ));
         }
 
@@ -870,9 +877,7 @@ fn check_tl001_tl002_tl003_causal_order(
             issues.push(make_issue(
                 doc,
                 j_field.span.as_ref().or(parent_field.span.as_ref()),
-                "TL003",
-                "L1_NESTED_POSTHOC_JUSTIFICATION",
-                LintSeverity::Info,
+                &TL003,
                 Some(format!("{obj_path}.{}", j_field.name)),
                 format!(
                     "Nested justification field '{obj_path}.{}' is declared after computed/decision field(s) {}.",
@@ -880,7 +885,7 @@ fn check_tl001_tl002_tl003_causal_order(
                     comp_fields.join(", ")
                 ),
                 format!(
-                    "Only move '{}' before '{}' if it selects a conditional rule or branch used by the computed field; for unconditional arithmetic, post-hoc rationale can remain last.",
+                    "Try '{}' before '{}' only if it selects the rule for that calculation. An explanation can follow the result.",
                     j_field.name, comp_fields[0]
                 ),
                 0.5,
@@ -891,10 +896,18 @@ fn check_tl001_tl002_tl003_causal_order(
     issues
 }
 
+// A standalone integer sequence need not be a calculation.
+fn needs_step_advice(doc: &SchemaDocument, field: &SchemaField) -> bool {
+    field.role == FieldRole::Auxiliary
+        && !(field.type_expr == "list[int]"
+            && doc.fields.len() == 1
+            && !DERIVATION_CUES_RE.is_match(&field.description))
+}
+
 fn check_tl005_conclusion_collapse(doc: &SchemaDocument) -> Vec<LintIssue> {
     let mut issues = Vec::new();
     for f in &doc.fields {
-        if f.role != FieldRole::Auxiliary {
+        if !needs_step_advice(doc, f) {
             continue;
         }
         let tokens: HashSet<String> = tokenize_identifier(&f.name).into_iter().collect();
@@ -905,12 +918,10 @@ fn check_tl005_conclusion_collapse(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL005",
-                "L2_CONCLUSION_COLLAPSE",
-                LintSeverity::Error,
+                &TL005,
                 Some(f.name.clone()),
                 format!(
-                    "Auxiliary step '{}' has non-textual scalar type '{}', forcing the model to emit a bare conclusion without derivation tokens.",
+                    "Auxiliary step '{}' uses type '{}', which has no separate fields for operands.",
                     f.name, f.type_expr
                 ),
                 "Use 'list[str]', 'str', or a causally ordered step object carrying explicit operands per entry.".to_string(),
@@ -929,9 +940,7 @@ fn check_tl005_conclusion_collapse(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL005",
-                "L2_CONCLUSION_COLLAPSE",
-                LintSeverity::Error,
+                &TL005,
                 Some(f.name.clone()),
                 format!(
                     "Auxiliary field '{}' looks conclusion-shaped (tokens: {}) without elementary derivation cues.",
@@ -945,15 +954,14 @@ fn check_tl005_conclusion_collapse(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL005",
-                "L2_CONCLUSION_COLLAPSE",
-                LintSeverity::Error,
+                &TL005,
                 Some(f.name.clone()),
                 format!(
                     "Auxiliary field '{}' asks for bare conclusions without derivation.",
                     f.name
                 ),
-                "Remove 'only names/ids/counts / no explanation' wording from intermediate computation fields so the model derives instead of guessing.".to_string(),
+                "If you need to verify the calculation, ask for explicit inputs and results."
+                    .to_string(),
                 1.5,
             ));
         }
@@ -964,7 +972,7 @@ fn check_tl005_conclusion_collapse(doc: &SchemaDocument) -> Vec<LintIssue> {
 fn check_tl006_operand_omission(doc: &SchemaDocument) -> Vec<LintIssue> {
     let mut issues = Vec::new();
     for f in &doc.fields {
-        if f.role != FieldRole::Auxiliary {
+        if !needs_step_advice(doc, f) {
             continue;
         }
         // Structured object arrays (like `steps: list[CalcStep]`) already specify operands via child keys.
@@ -973,35 +981,31 @@ fn check_tl006_operand_omission(doc: &SchemaDocument) -> Vec<LintIssue> {
         }
         let desc = f.description.trim();
         let is_list = f.type_expr.starts_with("list");
-        if is_list && desc.len() < 40 && !OPERAND_CUE_RE.is_match(desc) {
+        if is_list && desc.chars().take(40).count() < 40 && !OPERAND_CUE_RE.is_match(desc) {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL006",
-                "L3_OPERAND_OMISSION",
-                LintSeverity::Warning,
+                &TL006,
                 Some(f.name.clone()),
                 format!(
                     "List-typed reasoning field '{}' has a terse description ({} chars) with no operand/format specification.",
                     f.name,
-                    desc.len()
+                    desc.chars().count()
                 ),
-                "Specify the exact operands each list entry must restate so compression does not break local computation.".to_string(),
+                "If you need to verify each step, specify the operands each entry should contain.".to_string(),
                 1.0,
             ));
         } else if TERSE_CUE_RE.is_match(desc) && !OPERAND_CUE_RE.is_match(desc) {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL006",
-                "L3_OPERAND_OMISSION",
-                LintSeverity::Warning,
+                &TL006,
                 Some(f.name.clone()),
                 format!(
                     "Auxiliary field '{}' requests concise/brief output without specifying required operands.",
                     f.name
                 ),
-                "Trim non-operand prose rather than asking for generic brevity, which induces computation collapse.".to_string(),
+                "Name the inputs needed to verify the step, then test the shorter description.".to_string(),
                 0.75,
             ));
         }
@@ -1015,16 +1019,14 @@ fn check_tl007_unbounded_loop(doc: &SchemaDocument) -> Vec<LintIssue> {
         doc.fields.iter().map(|f| (f.name.clone(), f)).collect();
     all_fields.extend(iter_nested_fields(&doc.fields, ""));
     for (fpath, f) in all_fields {
-        if UNBOUNDED_LOOP_RE.is_match(&f.description) {
+        if UNBOUNDED_LOOP_RE.is_match(&f.description) && !LOOP_BOUND_RE.is_match(&f.description) {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL007",
-                "L5_UNBOUNDED_LOOP",
-                LintSeverity::Error,
+                &TL007,
                 Some(fpath.clone()),
                 format!(
-                    "Field '{fpath}' specifies unbounded fixpoint iteration ('until no change / stable / converged')."
+                    "Field '{fpath}' describes iteration without a recognized bound."
                 ),
                 "Bound iteration explicitly (for example, one entry per input item or at most N passes) to prevent runaway token truncation.".to_string(),
                 2.0,
@@ -1056,9 +1058,7 @@ fn check_tl008_prompt_schema_conflict(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL008",
-                "C1_PROMPT_SCHEMA_CONFLICT",
-                LintSeverity::Error,
+                &TL008,
                 Some(fpath.clone()),
                 format!(
                     "Prompt forbids prose/commentary, but field '{fpath}' permits commentary or markdown wrapping."
@@ -1073,9 +1073,7 @@ fn check_tl008_prompt_schema_conflict(doc: &SchemaDocument) -> Vec<LintIssue> {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL008",
-                "C1_PROMPT_SCHEMA_CONFLICT",
-                LintSeverity::Error,
+                &TL008,
                 Some(fpath.clone()),
                 format!(
                     "Null-sentinel conflict between prompt instructions and field '{fpath}' (string 'none' vs JSON null)."
@@ -1084,13 +1082,13 @@ fn check_tl008_prompt_schema_conflict(doc: &SchemaDocument) -> Vec<LintIssue> {
                 2.0,
             ));
         }
-        if instr_evidence_only && EXTERNAL_KNOWLEDGE_RE.is_match(desc) {
+        if instr_evidence_only
+            && EXTERNAL_KNOWLEDGE_RE.is_match(&FORBID_KNOWLEDGE_RE.replace_all(desc, ""))
+        {
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL008",
-                "C1_PROMPT_SCHEMA_CONFLICT",
-                LintSeverity::Error,
+                &TL008,
                 Some(fpath.clone()),
                 format!(
                     "Prompt restricts to provided evidence, but field '{fpath}' references external/prior knowledge."
@@ -1119,16 +1117,14 @@ fn check_tl009_hard_constraints_on_reasoning(doc: &SchemaDocument) -> Vec<LintIs
             issues.push(make_issue(
                 doc,
                 f.span.as_ref(),
-                "TL009",
-                "C2_HARD_CONSTRAINT_ON_REASONING",
-                LintSeverity::Error,
+                &TL009,
                 Some(f.name.clone()),
                 format!(
                     "Auxiliary reasoning field '{}' carries hard runtime constraints ({}), which may cause truncation.",
                     f.name,
                     bad_keys.join(", ")
                 ),
-                "Move length bounds to soft guidance in the description and reserve hard schema constraints strictly for target contract fields.".to_string(),
+                "Keep required constraints. For optional limits, compare a copy with guidance in the description.".to_string(),
                 2.0,
             ));
         }
@@ -1147,15 +1143,13 @@ fn check_tl009_hard_constraints_on_reasoning(doc: &SchemaDocument) -> Vec<LintIs
             issues.push(make_issue(
                 doc,
                 nf.span.as_ref(),
-                "TL009",
-                "C2_HARD_CONSTRAINT_ON_REASONING",
-                LintSeverity::Error,
+                &TL009,
                 Some(fpath.clone()),
                 format!(
                     "Nested reasoning/justification field '{fpath}' carries hard runtime constraints ({}), risking parse failures or truncation.",
                     bad_keys.join(", ")
                 ),
-                "Remove hard length/pattern constraints from nested reasoning fields and express guidance in the field description instead.".to_string(),
+                "Keep required constraints. Test optional limits separately on the same cases.".to_string(),
                 2.0,
             ));
         }
@@ -1324,14 +1318,11 @@ fn check_tl010_decoder_hazards(doc: &SchemaDocument) -> Vec<LintIssue> {
         issues.push(make_issue(
             doc,
             doc.span.as_ref(),
-            "TL010",
-            "D1_DECODER_HAZARD",
-            LintSeverity::Warning,
+            &TL010,
             None,
-            format!(
-                "Schema nesting depth is {max_depth} (> 3), risking constrained-decoder FSM bloat and degradation."
-            ),
-            "Flatten deeply nested objects into a shallow execution schema and reconstruct nested DTOs in application code.".to_string(),
+            format!("Schema nesting depth is {max_depth}, above the review threshold of 3."),
+            "Check acceptance and latency on the target decoder before trying a flatter schema."
+                .to_string(),
             1.0,
         ));
     }
@@ -1339,12 +1330,10 @@ fn check_tl010_decoder_hazards(doc: &SchemaDocument) -> Vec<LintIssue> {
         issues.push(make_issue(
             doc,
             doc.span.as_ref(),
-            "TL010",
-            "D1_DECODER_HAZARD",
-            LintSeverity::Warning,
+            &TL010,
             None,
             format!(
-                "Schema uses constructs fragile in XGrammar/Outlines/vLLM decoders: {}.",
+                "Check decoder support for {}.",
                 unique_hazards.join(", ")
             ),
             "Replace multi-branch unions or recursive references with flat tagged fields where possible.".to_string(),

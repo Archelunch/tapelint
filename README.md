@@ -1,87 +1,81 @@
-# tapelint
+# Tapelint
 
-An LLM can pass your tests on one OpenRouter provider and give different answers on another. If your application uses a fallback, check both providers with examples you can verify.
+Evaluate structured LLM outputs on your own data. Compare models, providers and schemas, then see which cases improved, which regressed and which fields changed.
 
-Tapelint checks your schema for fields that depend on values the model writes later. Its [endpoint probes](#endpoint-probes) check the order of fields in the reply and whether the model runs out of room to answer. Your application still needs to verify the values.
+An invoice lists a subtotal of 1,200 cents and tax of 85 cents. A model returns this valid JSON.
 
-## A field order problem you can catch locally
-
-For example, alphabetical order puts `result` before `rhs`, the second number in an equation. If the model fills in the fields from left to right, here's what it has to write.
-
-```text
-                lhs     op    result    rhs
-As declared     128548   /       ?       3
-
-                lhs     op      rhs     result
-After the edit  128548   /       3        ?
+```json
+{"subtotal": 1200, "tax": 80, "total": 1280, "currency": "USD"}
 ```
 
-A schema check can catch that dependency before a request goes out. Use a [probe](#endpoint-probes) to check the order that comes back. If your application imports the calculation, recompute it against the source numbers.
+The numbers add up. The model copied the tax incorrectly, so the total is five cents short. Tapelint checks the schema, the calculation and the source values separately.
 
-## Try it on a copy
+## Quick start
 
-From the repository root, build with Rust 1.93 or newer. The [example](examples/average.json) has one deliberate ordering error.
+From a source checkout with Rust 1.93 or later, run this offline example. It uses saved replies and needs no API key.
 
 ```sh
-cargo build --locked --release --bin tapelint
-export PATH="$PWD/target/release:$PATH"
-workdir=$(mktemp -d)
-cp examples/average.json "$workdir/average.json"
-tapelint check "$workdir/average.json"
+cargo install --locked --path crates/tapelint-cli
+tapelint inspect examples/suites/invoices.jsonl --suite invoices
 ```
 
-Expect TL001 on line 12 and exit status 1. The next command edits the copy in place. Check the file again to see whether the error is gone.
+The example compares three ways to order the same four fields.
 
-```sh
-tapelint check --fix "$workdir/average.json"
-tapelint check "$workdir/average.json"
+| Field order | Accepted by schema | Correct against source | Change from original |
+| --- | ---: | ---: | --- |
+| Original | 4/4 | 3/4 | Wrong tax and total on invoice 1 |
+| Total first | 4/4 | 4/4 | Fixes invoice 1 |
+| Alphabetical | 4/4 | 3/4 | Fixes invoice 1, breaks `/total` on invoice 3 |
+
+The first and last rows have identical scores but fail on different invoices. These four synthetic cases illustrate how to read a regression report. They give too little evidence to recommend a field order.
+
+Already have the CLI? Run `tapelint audit --demo` anywhere for a self-contained example.
+
+## Choose a workflow
+
+| What you have | Where to start |
+| --- | --- |
+| Saved model replies | [Replay attempts and compare runs](docs/evaluation.md). See the first failure, the final retry and the value the application used. |
+| A DSPy, PydanticAI or Ax application | [Capture requests and replies](docs/first-run.md) with opt-in hooks for supported non-streaming clients. |
+| A dataset and a prediction function | [Run an experiment](docs/experiments.md) with your prompts, schemas, references and scoring rules. Generate schema variants without editing your application. |
+| A local server or hosted model | [Compare providers and settings](docs/providers.md). Preview requests, set spending limits, control concurrency and resume interrupted runs. |
+| A schema or signature | [Lint the declaration](docs/lint.md) for potential dependencies, conflicting instructions and limits. Checks are advisory by default. |
+| A coding agent | [Connect the MCP server](docs/agents.md) and use the [diagnosis](skills/tapelint/SKILL.md) or [evaluation](skills/tapelint-audit/SKILL.md) skill. |
+
+## Use the library
+
+[Rust](crates/tapelint-eval/README.md), [Python](bindings/python/README.md) and [JavaScript or TypeScript](bindings/npm/README.md) share the Rust evaluator. All three can score replies in process. For example, install the Python package and compare two attempts.
+
+```python
+import tapelint as tl
+
+case = tl.Case(
+    id="invoice-1",
+    schema={"type": "object", "required": ["subtotal", "tax", "total"]},
+    expected={"subtotal": 1200, "tax": 85, "total": 1285},
+)
+before = [case.attempt('{"subtotal":1200,"tax":85,"total":1285}')]
+after = [case.attempt('{"subtotal":1200,"tax":80,"total":1280}')]
+
+print(tl.replay(after)["reports"][0]["diff"])  # ['/tax', '/total']
+print(tl.compare(before, after)["full"]["loss"])  # 1
 ```
 
-## Check your project
+Use `evaluate` for one reply, `replay` for a saved run and `compare` for paired changes. Without reference values you can still check delivery, parsing and schema validity. A missing correctness verdict stays unknown.
 
-Run `tapelint check path/to/schemas`. Use `--strict` to fail on warnings or `--format sarif` for code scanning. For a clean example, try `tapelint check --strict crates/tapelint-cli/tests/fixtures/invoice_dto.json`.
+## Test a change before shipping it
 
-Static checks read JSON Schema, Pydantic, DSPy signatures, dataclasses, TypedDict, Zod, Ax signatures and TypeScript object types without running the source. Local JSON pointers can resolve nested definitions. Dynamic declarations and external references may be skipped.
+1. **Check the grader.** Try `tapelint eval --suite stock --validate-grader`. The [five built-in suites](examples/suites/) include correct answers and schema-valid mistakes. Replace them with cases from your workload.
+2. **Hold the inputs fixed.** Change one setting at a time. The [provider audit](docs/audit.md) checks key order, dependent values and signs of reasoning budget exhaustion. A different output order alone cannot identify which layer changed it.
+3. **Review individual losses.** Use `tapelint compare before.jsonl after.jsonl --strict` in CI for saved attempts. Add `--format json` for automation or `--format html` for a local report. [Comparison rules](docs/statistics.md) explain missing evidence and confidence bounds.
 
-- Run `tapelint init` to create `tapelint.toml`. Configure [rule severities](skills/tapelint/RULES.md) and [domain-specific field pairs](tapelint.example.toml). A check uses one configuration, discovered from the first path or supplied with `--config`.
-- Use `tapelint check --fix <file>` to reorder supported JSON Schema, Pydantic, DSPy, Zod and Ax declarations in place. Review the diff. Reordering can affect consumers, and the JSON formatter can change whitespace.
-- Pass `--instructions` to check prompt and schema conflicts. If a model runs out of room for JSON, try `tapelint budget --target vllm --max-tokens 8192 --reserve 256`. This suggests a reasoning limit of 7,936. Check a real reply to see whether the endpoint honors it.
+Offline checks and replay make no model calls. Live probes, approved provider runs and your prediction functions can incur charges. Keep requests, replies and reports private.
 
-## Editors
+## Integrations and monitoring
 
-For VS Code or Cursor, install the [Tapelint extension](bindings/vscode/README.md) from a VSIX file. Set `tapelint.path` to the absolute path of the executable if it is missing from the editor's PATH.
+- **Inference** supports OpenAI, Anthropic, Gemini, OpenRouter and OpenAI-compatible endpoints, including local Chat Completions servers. Use a callback for other transports.
+- **Editors** can run `tapelint lsp` or use the [VS Code and Cursor extension](bindings/vscode/README.md) for diagnostics and code actions.
+- **Benchmarks** can follow the [evaluation guide](docs/benchmark.md) or use the optional [Prime Intellect Verifiers integration](docs/verifiers.md).
+- **Monitoring** includes an opt-in [weekly scorecard](docs/scorecard.md). Open the [observatory](docs/observatory/index.html) locally to explore [reproducible examples](docs/observatory/README.md). The page labels synthetic data and replaces it when measured history is available.
 
-For other clients, start `tapelint lsp` over standard input and output. Configure the editor's LSP client with the command `["tapelint", "lsp"]` and the file types you want checked. For example, in Neovim with a built-in LSP client that supports `vim.lsp.config` and `vim.lsp.enable`, add this to your configuration.
-
-```lua
-vim.lsp.config("tapelint", {
-  cmd = { "tapelint", "lsp" },
-  filetypes = { "json", "python", "typescript", "typescriptreact", "javascript", "javascriptreact" },
-})
-vim.lsp.enable("tapelint")
-```
-
-The server checks open buffers on full-text changes and save. It reports UTF-16 positions and clears diagnostics on close. A quick fix for an eligible ordering issue and `source.fixAll.tapelint` both propose a document-wide edit. The editor applies the changes. The server never writes the file.
-
-## Endpoint probes
-
-Probes send requests and may incur charges. By default the CLI reads `OPENROUTER_API_KEY` only for `https://openrouter.ai/api/v1`. Other endpoints can use `--api-key-env NAME`. A custom `--schema` is sent to the endpoint in applicable modes.
-
-```sh
-tapelint probe --base-url http://localhost:8000/v1 --model local \
-  --mode key-order --reps 2 --emit-scorecard markdown
-```
-
-Use `--mode all` for key order, token starvation and concurrent load. Run `--mode prefix-proof` separately to compare three field naming variants. Exit status 2 indicates an unhealthy result or a probe error. See the [provider scorecard](docs/PROVIDER_SCORECARD.md) and [scheduled refresh instructions](docs/scorecard.md).
-
-## MCP
-
-Run `tapelint mcp` over stdio for `tapelint_check` and `tapelint_probe`. Use a trusted client with access only to the files it needs. The default authenticated endpoint is OpenRouter. To use another endpoint, set `TAPELINT_MCP_BASE_URL` and set `TAPELINT_MCP_API_KEY_ENV` to the name of its key variable. Other endpoints can receive built-in probes without credentials. Only the configured endpoint can receive a custom schema.
-
-## Building packages
-
-See the [build and test guide](docs/build.md) for Cargo, Python, npm, Homebrew and VSIX packages.
-
-## License
-
-[MIT](LICENSE)
+[Build and installation guide](docs/build.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

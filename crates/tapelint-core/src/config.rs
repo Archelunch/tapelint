@@ -150,15 +150,15 @@ impl TapelintConfig {
 
 [rules]
 # Override severity per rule code (`error`, `warning`, `info`, or `off`)
-# TL001 = "error"   # L1_ALPHABETICAL_ORDER
-# TL002 = "error"   # L1_NESTED_CAUSAL_ORDER
+# TL001 = "warning" # L1_ALPHABETICAL_ORDER
+# TL002 = "warning" # L1_NESTED_CAUSAL_ORDER
 # TL003 = "info"    # L1_NESTED_POSTHOC_JUSTIFICATION
 # TL004 = "warning" # L1_ORDER_HAZARD
-# TL005 = "error"   # L2_CONCLUSION_COLLAPSE
+# TL005 = "warning" # L2_CONCLUSION_COLLAPSE
 # TL006 = "warning" # L3_OPERAND_OMISSION
-# TL007 = "error"   # L5_UNBOUNDED_LOOP
-# TL008 = "error"   # C1_PROMPT_SCHEMA_CONFLICT
-# TL009 = "error"   # C2_HARD_CONSTRAINT_ON_REASONING
+# TL007 = "warning" # L5_UNBOUNDED_LOOP
+# TL008 = "warning" # C1_PROMPT_SCHEMA_CONFLICT
+# TL009 = "warning" # C2_HARD_CONSTRAINT_ON_REASONING
 # TL010 = "warning" # D1_DECODER_HAZARD
 
 # Optional custom domain causal pairs:

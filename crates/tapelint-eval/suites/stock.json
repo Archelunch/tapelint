@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "dataset": [
+    {
+      "id": "item-1",
+      "input": {
+        "on_hand": 8,
+        "reserved": 3,
+        "sku": "item-1"
+      },
+      "expected": {
+        "on_hand": 8,
+        "reserved": 3,
+        "sku": "item-1",
+        "available": 5
+      }
+    },
+    {
+      "id": "item-2",
+      "input": {
+        "on_hand": 2,
+        "reserved": 0,
+        "sku": "item-2"
+      },
+      "expected": {
+        "on_hand": 2,
+        "reserved": 0,
+        "sku": "item-2",
+        "available": 2
+      }
+    },
+    {
+      "id": "item-3",
+      "input": {
+        "on_hand": 9,
+        "reserved": 9,
+        "sku": "item-3"
+      },
+      "expected": {
+        "on_hand": 9,
+        "reserved": 9,
+        "sku": "item-3",
+        "available": 0
+      }
+    },
+    {
+      "id": "item-4",
+      "input": {
+        "on_hand": 13,
+        "reserved": 8,
+        "sku": "item-4"
+      },
+      "expected": {
+        "on_hand": 13,
+        "reserved": 8,
+        "sku": "item-4",
+        "available": 5
+      }
+    },
+    {
+      "id": "item-5",
+      "input": {
+        "on_hand": 15,
+        "reserved": 4,
+        "sku": "item-5"
+      },
+      "expected": {
+        "on_hand": 15,
+        "reserved": 4,
+        "sku": "item-5",
+        "available": 11
+      }
+    },
+    {
+      "id": "item-6",
+      "input": {
+        "on_hand": 20,
+        "reserved": 9,
+        "sku": "item-6"
+      },
+      "expected": {
+        "on_hand": 20,
+        "reserved": 9,
+        "sku": "item-6",
+        "available": 11
+      }
+    }
+  ],
+  "prompt": "Copy the stock fields. Set available to on_hand minus reserved. {input}",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "on_hand": {
+        "type": "integer"
+      },
+      "reserved": {
+        "type": "integer"
+      },
+      "available": {
+        "type": "integer"
+      },
+      "sku": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "on_hand",
+      "reserved",
+      "available",
+      "sku"
+    ],
+    "additionalProperties": false
+  },
+  "variants": [
+    "original",
+    "answer_first",
+    "alphabetical"
+  ],
+  "checks": [
+    "schema",
+    "full",
+    {
+      "name": "balances",
+      "op": "difference",
+      "path": "/available",
+      "args": [
+        "/on_hand",
+        "/reserved"
+      ]
+    }
+  ],
+  "answer_fields": [
+    "available"
+  ],
+  "controls": [
+    {
+      "id": "item-1",
+      "output": {
+        "on_hand": 8,
+        "reserved": 3,
+        "sku": "item-1",
+        "available": 6
+      },
+      "should_pass": false
+    },
+    {
+      "id": "item-1",
+      "output": {
+        "on_hand": 9,
+        "reserved": 3,
+        "sku": "item-1",
+        "available": 6
+      },
+      "should_pass": false
+    }
+  ]
+}

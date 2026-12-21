@@ -1,3 +1,3 @@
 # Provider scorecard
 
-No scheduled results yet. See [refresh configuration](scorecard.md) for the route format, sample size and checks.
+No weekly measurements have been published. Open [the observatory](observatory/index.html) from a local checkout to explore synthetic examples. [Configure a refresh](scorecard.md) to measure your own routes.

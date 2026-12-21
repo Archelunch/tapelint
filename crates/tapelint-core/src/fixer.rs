@@ -268,7 +268,7 @@ pub fn json_key_offsets(src: &str) -> Vec<usize> {
     offsets
 }
 
-/// Safely reorder causally inverted object `properties` (and `required`) in a JSON Schema file
+/// Reorder object `properties` and align `required` using the configured field dependencies
 /// while preserving all other keys and values.
 pub fn fix_json_schema_order(
     raw_json: &str,

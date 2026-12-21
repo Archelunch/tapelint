@@ -1,7 +1,7 @@
 //! Zero-code-execution Rust AST parsers for JSON Schema, Python, and TypeScript/JavaScript.
 
 mod fix;
-pub use fix::{SourceFix, fix_source};
+pub use fix::{SourceFix, fix_source, fix_source_at};
 pub mod json_schema;
 pub mod python;
 pub mod span;
@@ -150,7 +150,8 @@ class LedgerResponse(BaseModel):
         assert!(docs[0].fields[0].span.as_ref().unwrap().line > 10);
 
         let report = lint_document(&docs[0]);
-        assert!(report.error_count() >= 2);
+        assert!(report.passed(false));
+        assert!(report.warning_count() >= 2);
         assert!(report.issues.iter().any(|i| i.rule_id == "TL001"));
     }
 
