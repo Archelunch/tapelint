@@ -1,4 +1,18 @@
-# Build and test
+# Install, build and test
+
+## Install a release
+
+| Environment | Install | Verify |
+| --- | --- | --- |
+| Python 3.9+ in a virtual environment | `python -m pip install tapelint` | `tapelint audit --demo` |
+| Rust 1.93+ CLI | `cargo install tapelint --locked` | `tapelint --version` |
+| Rust application | `cargo add tapelint-eval` | [Run the library example](../crates/tapelint-eval/README.md) |
+| Node.js 18+ | [Build from source](#nodejs-from-source) while the npm release is pending | `npx tapelint audit --demo` |
+| Standalone CLI | [Download an archive](https://github.com/Archelunch/tapelint/releases/latest), extract the executable and add its directory to PATH | `tapelint --version` |
+
+The standalone CLI and Node builds target macOS and glibc Linux on x86-64 and ARM64, and Windows on x86-64. The Python wheels also cover musl Linux on both architectures. Match `aarch64` to ARM64 and `x86_64` to x64. Compare the archive's SHA-256 digest with `SHA256SUMS.txt` from the same release.
+
+## Build from source
 
 Use Rust 1.93 or newer. Run the commands from the repository root. The build checks use Python 3.11 or newer and Node.js 24.
 
@@ -14,12 +28,44 @@ export PATH="$PWD/target/release:$PATH"
 
 The probe tests bind to loopback and use synthetic replies. No provider key is needed.
 
-## Installation
+## Local installation
 
 - **Cargo** — Run `cargo install --locked --path crates/tapelint-cli`. The `tapelint` package in `bindings/cargo` installs the same command via the shared CLI entry point. Test the alias separately with `cargo install --path bindings/cargo --root target/alias`.
 - **Homebrew** — The [formula](../Formula/tapelint.rb) builds from the default branch. To test in a local tap, run `brew tap-new --no-git local/tapelint`, copy the formula into its `Formula` directory, then run `brew install --HEAD local/tapelint/tapelint` followed by `brew test local/tapelint/tapelint`. If Homebrew requires trust, review the formula and use `brew trust --formula local/tapelint/tapelint` before installing.
 - **Python** — Follow the [wheel instructions](../bindings/python/README.md). The Linux matrix builds both glibc and musl wheels for x86-64 and ARM64.
-- **npm** — Run `npm test --prefix bindings/npm`. The [wrapper](../bindings/npm/README.md) resolves the optional package for the host platform. To stage an example on Apple Silicon, run `cargo build --locked --release -p tapelint-native --features node`, `cp target/release/lib_native.dylib target/release/tapelint.node`, `node scripts/pack-npm.cjs darwin-arm64 target/release/tapelint dist` and `npm pack ./bindings/npm --pack-destination dist`.
+
+### Node.js from source
+
+Build the CLI and native library on the machine that will run them. From the repository root on macOS or glibc Linux, run the following in a POSIX shell.
+
+```sh
+cargo build --locked --release --bin tapelint
+cargo build --locked --release -p tapelint-native --features node
+case "$(node -p process.platform)" in
+  darwin) cp target/release/lib_native.dylib target/release/tapelint.node ;;
+  linux)  cp target/release/lib_native.so target/release/tapelint.node ;;
+esac
+platform=$(node -p 'process.platform + "-" + process.arch')
+node scripts/pack-npm.cjs "$platform" target/release/tapelint dist
+npm pack ./bindings/npm --pack-destination dist
+```
+
+On Windows x64, run the same Cargo commands in PowerShell, then use these commands.
+
+```powershell
+Copy-Item target/release/_native.dll target/release/tapelint.node
+node scripts/pack-npm.cjs win32-x64 target/release/tapelint.exe dist
+npm pack ./bindings/npm --pack-destination dist
+```
+
+In your Node project, install **both** tarballs from `dist`. For example, for an Apple Silicon build of 0.2.0, replace the paths below with the paths to your files.
+
+```sh
+npm install /path/to/tapelint-0.2.0.tgz /path/to/tapelint-darwin-arm64-0.2.0.tgz
+npx tapelint audit --demo
+```
+
+The demo should report eight valid replies and seven correct answers. The [Node package](../bindings/npm/README.md) includes TypeScript declarations. When installing from the registry, keep optional dependencies enabled so npm can select the matching native build.
 
 ## Editor checks
 

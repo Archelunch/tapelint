@@ -1,110 +1,197 @@
 # Tapelint
 
-Test structured LLM replies against your own data. Compare providers, models and schemas, then see which cases regressed and which fields changed.
+[![CI](https://github.com/Archelunch/tapelint/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Archelunch/tapelint/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/Archelunch/tapelint)](https://github.com/Archelunch/tapelint/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/tapelint)](https://pypi.org/project/tapelint/)
+[![crates.io](https://img.shields.io/crates/v/tapelint)](https://crates.io/crates/tapelint)
+[![Rust API](https://img.shields.io/crates/v/tapelint-eval?label=Rust%20API)](https://docs.rs/tapelint-eval/)
+[![npm pending](https://img.shields.io/badge/npm-pending-lightgrey)](docs/build.md#nodejs-from-source)
+[![MIT license](https://img.shields.io/github/license/Archelunch/tapelint)](LICENSE)
 
-## Three valid replies. Who owes whom?
+**Catch wrong values in valid JSON from LLMs.** Tapelint checks each reply against your schema and reference data. Compare two runs to see which cases got worse, which fields changed and whether a retry fixed the problem.
 
-A merchant received $7.29 in settled payments and issued $13.21 in refunds. The merchant **owes $5.92**. We sent the same fictional transactions and output schema to Qwen4 35B A3B through three OpenRouter endpoints.
-
-| Requested endpoint | Payments | Refunds | Reported net | Schema |
-| --- | ---: | ---: | --- | --- |
-| PrimeIntellect | $7.29 | $13.21 | $5.92 debit | Pass |
-| Inworld | $7.29 | $4.51 | $2.78 credit | Pass |
-| Modal | $7.29 | $4.04 | $3.25 credit | Pass |
-
-All three subtractions work. Two replies understated the refunds and reversed the direction of payment. Tapelint checks the source values, the calculation and the output format separately.
+[Quick start](#quick-start) · [Check a reply](#check-a-reply) · [Compare runs](#compare-runs) · [Provider audit](#provider-audit) · [Models and providers](docs/provider-audit/coverage.md) · [Agent tools](docs/agents.md)
 
 ## Quick start
 
-Choose one installation method. The demo uses saved examples and runs offline without an API key.
+Choose one way to install the CLI. The demo runs locally with no API key or model calls.
 
-| Environment | Install | Try it |
+| Install | Command | What you get |
 | --- | --- | --- |
-| [Python](https://pypi.org/project/tapelint/) 3.9+ | `python -m pip install tapelint` | `tapelint audit --demo` |
-| [Node.js / TypeScript](https://www.npmjs.com/package/tapelint) 18+ | `npm install tapelint` | `npx tapelint audit --demo` |
-| [Rust CLI](https://crates.io/crates/tapelint) 1.93+ | `cargo install tapelint --locked` | `tapelint audit --demo` |
+| [Python 3.9+](https://pypi.org/project/tapelint/) | `python -m pip install tapelint` | Python library and CLI |
+| [Rust 1.93+](https://crates.io/crates/tapelint) | `cargo install tapelint --locked` | CLI |
+| [Standalone](https://github.com/Archelunch/tapelint/releases/latest) | Extract the archive for your system and put `tapelint` on your PATH | CLI for macOS, Linux or Windows |
 
-For a Rust application, run `cargo add tapelint-eval` in your project. Python and Node packages include the library and the CLI. Keep npm's optional dependencies enabled so it can install the native binary for your platform.
+```sh
+tapelint audit --demo
+```
 
-You can also [download a standalone CLI or the VS Code extension](https://github.com/Archelunch/tapelint/releases/latest). The extension requires the CLI.
+Look for **8 valid** and **7 correct answers**. One reply subtracts the wrong inputs and copies the result into another field. The arithmetic checks out. Comparing the inputs with the reference catches the mistake.
 
-### Replay the four payouts
+- **Rust library** · Run `cargo add tapelint-eval` in your project. [Rust example](crates/tapelint-eval/README.md)
+- **JavaScript and TypeScript** · The npm release is pending. [Build from source](docs/build.md#nodejs-from-source) with Node.js 18+ and Rust, or use `npm install tapelint` once the [package](bindings/npm/README.md) is available.
+- **VS Code and Cursor** · Install the CLI first. Download the `.vsix` from [Releases](https://github.com/Archelunch/tapelint/releases/latest), then choose **Extensions → Install from VSIX**. [Editor setup](bindings/vscode/README.md)
 
-Run this from the root of a [source checkout](https://github.com/Archelunch/tapelint). With a project-local npm install, use `npx tapelint` in place of `tapelint`.
+## Check a reply
+
+[Python](bindings/python/README.md) · [JavaScript and TypeScript](bindings/npm/README.md) · [Rust](crates/tapelint-eval/README.md)
+
+An order contains two items. Your model returns three. The schema can tell you that `quantity` is an integer. The reference tells you whether it is the right integer.
+
+```python
+from tapelint import evaluate
+
+result = evaluate(
+    response='{"quantity":3}',
+    schema={
+        "type": "object",
+        "properties": {"quantity": {"type": "integer"}},
+        "required": ["quantity"],
+    },
+    expected={"quantity": 2},
+)
+print(result["schema"], result["full"], result["diff"])
+# pass fail ['/quantity']
+```
+
+<details>
+<summary>JavaScript and TypeScript</summary>
+
+```js
+import { evaluate } from "tapelint";
+
+const result = evaluate({
+  response: '{"quantity":3}',
+  schema: {
+    type: "object",
+    properties: { quantity: { type: "integer" } },
+    required: ["quantity"]
+  },
+  expected: { quantity: 2 }
+});
+console.log(result.schema, result.full, result.diff); // pass fail [ '/quantity' ]
+```
+
+</details>
+
+<details>
+<summary>Rust</summary>
+
+```rust
+use tapelint_eval::Evaluator;
+
+fn main() {
+    let record = r#"{
+        "version": 1,
+        "case": {
+            "id": "order",
+            "schema": {
+                "type": "object",
+                "properties": {"quantity": {"type": "integer"}},
+                "required": ["quantity"]
+            },
+            "expected": {"quantity": 2}
+        },
+        "attempt": {"raw": "{\"quantity\":3}"}
+    }"#;
+    let result = Evaluator::default().evaluate(record).unwrap();
+    assert_eq!(result.schema, "pass");
+    assert_eq!(result.full, "fail");
+    assert_eq!(result.diff, ["/quantity"]);
+}
+```
+
+</details>
+
+Pass the original response text before your framework parses it. Use `evaluate` for one reply, `replay` for saved attempts and `compare` for paired runs. Leave out `expected` when you lack a reference. Tapelint can still check parsing, schema validity and key order. Answer correctness stays unknown.
+
+## Compare runs
+
+Try a provider comparison with saved replies. From the root of a [source checkout](https://github.com/Archelunch/tapelint), run the following command offline.
 
 ```sh
 tapelint compare docs/provider-audit/payouts/primeintellect.jsonl \
   docs/provider-audit/payouts/inworld.jsonl --varying provider --checks target
 ```
 
-All eight replies pass the schema. Correct net amounts fall from **3/4 to 1/4**. Payouts 2 and 3 regress. Payout 4 is wrong on both routes. Substitute `modal.jsonl` for `inworld.jsonl` to see the same two losses.
-
-## What we found on OpenRouter
-
-[Read the interactive investigation](https://pavlukhinlab.com/tapelint/provider-audit/) · [Findings and methods](docs/provider-audit/README.md) · [Filter all 258 listings](docs/provider-audit/routes.csv)
-
-Look up a route, inspect field order and compare answers case by case. For offline use, open [`docs/provider-audit/index.html`](docs/provider-audit/index.html) from a checkout.
-
-Our December 2026 snapshot covered **20 models and 65 provider names**. A route pairs a model with a requested endpoint tag. We tried all 253 active routes, sending strict schemas to 237 and prompt-only checks to 16. At least one reply matched the requested model and provider on 245 routes across 63 providers.
-
-| Eight field-order checks | Strict routes |
-| --- | ---: |
-| Followed the declared properties | 165 |
-| Returned keys alphabetically | 24 |
-| Followed the `required` list (Kimi K3.1 Pro on Fireworks) | 1 |
-| Mixed results | 21 |
-| Incomplete evidence | 26 |
-
-The [24 alphabetical routes](docs/provider-audit/README.md#alphabetical-output) spanned Modal, Inworld, Wafer, DigitalOcean, Baidu, Google Vertex, Moonshot AI, SiliconFlow, StreamLake and Venice. Results varied by task. In a later test, two Wafer routes kept the requested order on 16 GLM balance cases.
-
-- **Field order sometimes mattered.** On 16 account statements, Qwen4 on PrimeIntellect got 16 balances right with steps first and none with alphabetical fields. In a simpler test across routes, only 2 of 665 out-of-order replies contained a wrong value.
-- **Correct arithmetic hid wrong inputs.** In a counter task, 58 of 428 replies that passed both subtraction and copying checks still gave the wrong answer.
-- **Parsing hid an order change.** A DSPy prediction showed the declared field order even though the raw reply began with the result. In a separate tool test, ten routes consistently reported parameters in alphabetical order.
-- **Some calls produced no answer.** Of 4,901 audit requests, 26 hit the length limit without recorded text. In 20 of those, reported reasoning used the entire completion budget. The [failure breakdown](docs/provider-audit/README.md#delivery-and-token-limits) also covers rate limits, parsing and schema errors.
-
-These synthetic tasks reveal what came back. They cannot identify which layer changed the order. Use [the audit protocol](docs/audit.md) on your own routes before changing a schema or choosing a provider.
-
-## Choose a workflow
-
-| What you have | Where to start |
-| --- | --- |
-| Saved model replies | [Replay attempts and compare runs](docs/evaluation.md). See the first failure, the final retry and the value the application used. |
-| A DSPy, PydanticAI or Ax application | [Capture requests and replies](docs/first-run.md) with opt-in hooks for supported non-streaming clients. |
-| A dataset and a prediction function | [Run an experiment](docs/experiments.md) with your prompts, schemas, references and scoring rules. Generate schema variants without editing your application. |
-| A local server or hosted model | [Compare providers and settings](docs/providers.md). Preview requests, set spending limits, control concurrency and resume interrupted runs. |
-| A schema or signature | [Lint the declaration](docs/lint.md) for potential dependencies, conflicting instructions and limits. Checks are advisory by default. |
-| A coding agent | [Connect the MCP server](docs/agents.md) and use the [diagnosis](skills/tapelint/SKILL.md) or [evaluation](skills/tapelint-audit/SKILL.md) skill. |
-
-## Use the library
-
-[Rust](crates/tapelint-eval/README.md), [Python](bindings/python/README.md) and [JavaScript or TypeScript](bindings/npm/README.md) run the same Rust evaluator in process. With the Python package installed, replay the payout example from the repository root.
-
-```python
-from pathlib import Path
-import tapelint as tl
-
-payouts = Path("docs/provider-audit/payouts")
-before = tl.load(payouts / "primeintellect.jsonl")
-after = tl.load(payouts / "inworld.jsonl")
-change = tl.compare(before, after, varying="provider", checks=["target"])
-print(change["target"]["loss"])  # 2
+```text
+4 matched · 0 missing · 0 excluded
+schema  4 → 4  gains 0  losses 0  unknown 0
+target  3 → 1  gains 0  losses 2  unknown 0
 ```
 
-Use `evaluate` for one reply, `replay` for a saved run and `compare` for paired changes. Without reference values you can still check delivery, parsing and schema validity. A missing correctness verdict stays unknown.
+Both routes returned four valid replies. With the same Qwen4 model, the second route got two more payouts wrong. Look for `payout-2` and `payout-3` in the report. Both replies understated `/refunds_cents` and reported a credit. The correct results were a debit and a zero balance.
 
-## Test a change before shipping it
+For your own runs, [save one attempt per JSONL line](docs/evaluation.md) and keep the same case IDs across runs. Keep captures and reports private.
 
-1. **Check the grader.** Try `tapelint eval --suite stock --validate-grader`. The [five built-in suites](examples/suites/) include correct answers and schema-valid mistakes. To see how equal scores hide different failures, run `tapelint inspect examples/suites/invoices.jsonl --suite invoices`.
-2. **Hold the inputs fixed.** Change one setting at a time. The [provider audit](docs/audit.md) checks key order, dependent values and signs of reasoning budget exhaustion. A different output order alone cannot identify which layer changed it.
-3. **Review individual losses.** Use `tapelint compare before.jsonl after.jsonl --strict` in CI for saved attempts. Add `--format json` for automation or `--format html` for a local report. [Comparison rules](docs/statistics.md) explain missing evidence and confidence bounds.
+| Task | Command |
+| --- | --- |
+| Check saved replies and retries | `tapelint replay run.jsonl` |
+| Find where the request, reply or application value changed | `tapelint inspect run.jsonl --format html > report.html` |
+| Fail CI on regressions | `tapelint compare before.jsonl after.jsonl --strict` |
+| Check a schema before inference | `tapelint check schema.json` |
 
-Offline checks and replay make no model calls. Live probes, approved provider runs and your prediction functions can incur charges. Keep requests, replies and reports private.
+[Replay and comparison](docs/evaluation.md) covers retries and missing pairs. For experiments, see [confidence bounds](docs/statistics.md). [Lint checks](docs/lint.md) are advisory by default. A warning suggests a change to test. It leaves your declaration untouched.
 
-## Integrations and monitoring
+## Provider audit
 
-- **Inference** supports OpenAI, Anthropic, Gemini, OpenRouter and OpenAI-compatible endpoints, including local Chat Completions servers. Use a callback for other transports.
-- **Editors** can run `tapelint lsp` or use the [VS Code and Cursor extension](bindings/vscode/README.md) for diagnostics and code actions.
-- **Benchmarks** can follow the [evaluation guide](docs/benchmark.md) or use the optional [Prime Intellect Verifiers integration](docs/verifiers.md).
-- **Monitoring** runs eight checks on each configured route and effort level. The [weekly scorecard](docs/scorecard.md) is opt-in. Open the [observatory](docs/observatory/index.html) locally to explore [synthetic examples](docs/observatory/README.md) until a measured history is available.
+[Interactive report](https://pavlukhinlab.com/tapelint/provider-audit/) · [Coverage by model and provider](docs/provider-audit/coverage.md) · [All 258 listings (CSV)](docs/provider-audit/routes.csv) · [Methods and failures](docs/provider-audit/README.md)
 
-[Build and installation guide](docs/build.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+On **19–21 December 2026**, we tested all **253 active routes** in our OpenRouter snapshot. A route is one model and one requested endpoint tag. The snapshot covered **20 models from 12 publishers** and **65 provider names**. Five inactive listings were skipped.
+
+- **Key order.** Of 237 strict-schema routes, 165 preserved the declared order, [24 returned alphabetical keys](docs/provider-audit/README.md#alphabetical-output), one followed the required list, 21 gave mixed results and 26 had incomplete evidence. We tested 16 more routes with prompts alone.
+- **Answer quality.** Only 2 of 665 reordered replies in a simple task had wrong values. On a harder balance task, Qwen4 35B A3B on PrimeIntellect scored 16/16 with steps first and 0/16 with alphabetical fields. [Task results](docs/provider-audit/README.md#when-did-order-matter)
+- **Missing answers.** Of 4,901 requests, 26 hit a length limit with no recorded text. In 20 of those, reported reasoning consumed the entire completion budget. [Delivery and token limits](docs/provider-audit/README.md#delivery-and-token-limits)
+
+These observations describe the tested requests. Field order alone cannot tell you which layer changed the sequence or how accurate the answer will be on your data.
+
+<details>
+<summary>All 20 models by publisher</summary>
+
+| Publisher | Models |
+| --- | --- |
+| Amazon | Ergo 1.0 |
+| Anthropic | Claude Haiku 5.5, Claude Sonnet 5.5 |
+| DeepSeek | DeepSeek V4.1 Flash (1214) |
+| Google | Gemini Helium, Gemma 4 31B IT |
+| Meta | Muse Glimmer 1.5 |
+| Mistral AI | Mistral 5 Flash, Mistral 5 Nano |
+| Moonshot AI | Kimi K3.1 Pro |
+| NVIDIA | Nemotron 3 Super 120B A12B, Nemotron 3 Ultra 550B A55B |
+| OpenAI | GPT-5.6 Luna, GPT-5.6 Terra, GPT-6.2 Sol |
+| Prime Intellect | Intellect 4 |
+| Qwen | Qwen3.8 Flash, Qwen4 35B A3B, Qwen4 Max |
+| Z.ai | GLM 5.3 Flash |
+
+</details>
+
+<details>
+<summary>All 65 provider names</summary>
+
+Provider names are the labels in the route catalog. One organization can operate several services.
+
+- **A–C** · AkashML, Alibaba, Amazon Bedrock, Anthropic, Anyscale, Azure, Baidu, BaseTen, Chutes, Claude Platform on AWS, Cloudflare, Cohere, CoreWeave, Crusoe
+- **D–H** · Darkbloom, DeepInfra, DeepSeek, DekaLLM, DigitalOcean, Doubleword, Featherless, Fireworks, Friendli, Google, Google AI Studio, Hyperbolic
+- **I–M** · Inceptron, Inferact vLLM, InferenceNet, Inworld, Io Net, Ionstream, KT, Makora, Mistral, Modal, ModelRun, Moonshot AI, Morph
+- **N–R** · Near AI, Nebius, Nex AGI, NextBit, OpenAI, OpenInference, Parasail, Pareto Inference, Particle AI, Pearl Research, Perplexity, PrimaLabs, PrimeIntellect, Reka, Relace, River
+- **S–Z** · Sail Research, SambaNova, SiliconFlow, StepFun, StreamLake, Tenstorrent, Together, Venice, Wafer, Z.AI
+
+Of the 65, **63** returned a reply matching the requested model and provider. **62** produced at least one usable reply. [See the counts and models for each provider](docs/provider-audit/coverage.md#by-provider).
+
+</details>
+
+## Run your own evaluation
+
+| Start with | Guide |
+| --- | --- |
+| A DSPy, PydanticAI or Ax application | [Capture raw replies, retries and the value your app used](docs/first-run.md) |
+| Your own prompts, schemas and labeled examples | [Run a prediction function, generate schema variants and score paired cases](docs/experiments.md) |
+| A local inference server | [Check model availability and structured output support](docs/providers.md#start-with-a-local-server) |
+| OpenAI, Anthropic, Gemini, OpenRouter or an OpenAI-compatible API | [Compare providers, control spending and resume a run](docs/providers.md#compare-providers-on-the-same-dataset) |
+| An editor or coding agent | [Language server](docs/lint.md) · [MCP setup](docs/agents.md) · [Debugging skill](skills/tapelint/SKILL.md) · [Audit skill](skills/tapelint-audit/SKILL.md) |
+| A research question | [Audit protocol](docs/audit.md) · [Built-in suites](examples/suites/) · [Benchmark design](docs/benchmark.md) · [Prime Intellect Verifiers](docs/verifiers.md) |
+| A recurring check | [Configure a weekly watchlist](docs/scorecard.md) · [Explore the example observatory](docs/observatory/README.md) |
+
+Replay, lint and previews run offline. Live provider requests and your own prediction functions can incur charges. The weekly monitor checks only the routes you configure.
+
+[Build from source](docs/build.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Archelunch/tapelint/issues) · [MIT license](LICENSE)

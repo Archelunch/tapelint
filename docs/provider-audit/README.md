@@ -4,7 +4,7 @@
 
 **19–21 December 2026 · Michael Pavlukhin**
 
-[Interactive article](https://pavlukhinlab.com/tapelint/provider-audit/) · [Route data](routes.csv) · [Replay the payouts](payouts/) · [Run a new audit](../audit.md)
+[Interactive article](https://pavlukhinlab.com/tapelint/provider-audit/) · [Models and providers](coverage.md) · [Route data](routes.csv) · [Replay the payouts](payouts/) · [Run a new audit](../audit.md)
 
 Open `docs/provider-audit/index.html` in a browser from a checkout, or [save the standalone HTML file](https://github.com/Archelunch/tapelint/raw/refs/heads/main/docs/provider-audit/index.html) and open it locally. You can search by provider, inspect each control, compare prompts and responses, and export CSV or JSONL. The page runs offline.
 
@@ -18,7 +18,7 @@ We asked Qwen4 35B A3B to add up settled payments and refunds before reporting t
 | `inworld` | `net_cents` | $4.51 | $2.78 credit | Yes |
 | `modal/fp8` | `net_cents` | $4.04 | $3.25 credit | Yes |
 
-The two credits used a refund total smaller than the first refund alone. Checking the math against the model's own numbers would approve both. [Compare the four payouts offline](../../README.md#quick-start) to check the answers against the transactions.
+The two credits used a refund total smaller than the first refund alone. Checking the math against the model's own numbers would approve both. [Compare the four payouts offline](../../README.md#compare-runs) to check the answers against the transactions.
 
 ## Alphabetical output
 

@@ -4,7 +4,7 @@ A withdrawal of seven units is rejected because only five are available. The mod
 
 Tapelint checks saved model replies against your schema and reference data. It reports differences at individual JSON paths. The evaluator runs locally without API keys, model calls or inference fees.
 
-Run `npm install tapelint` in a Node.js 18+ project, then try `npx tapelint audit --demo`. Keep optional dependencies enabled for the native module and CLI. TypeScript declarations are included.
+For Node.js 18+, [build from source](https://github.com/Archelunch/tapelint/blob/main/docs/build.md#nodejs-from-source) or run `npm install tapelint` once the package is available on npm. Try `npx tapelint audit --demo`. Keep optional dependencies enabled for the native module and CLI. TypeScript declarations are included.
 
 ```js
 const { Case, replay, compare } = require("tapelint");
