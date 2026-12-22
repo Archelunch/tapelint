@@ -10,7 +10,7 @@
 
 **Catch wrong values in valid JSON from LLMs.** Tapelint checks each reply against your schema and reference data. Compare two runs to see which cases got worse, which fields changed and whether a retry fixed the problem.
 
-[Quick start](#quick-start) · [Check a reply](#check-a-reply) · [Compare runs](#compare-runs) · [Provider audit](#provider-audit) · [Models and providers](docs/provider-audit/coverage.md) · [Agent tools](docs/agents.md)
+[Quick start](#quick-start) · [Check a reply](#check-a-reply) · [Compare runs](#compare-runs) · [Provider audit](#provider-audit) · [Audited providers](#audited-providers) · [Audited models](#audited-models) · [Agent tools](docs/agents.md)
 
 ## Quick start
 
@@ -135,7 +135,7 @@ For your own runs, [save one attempt per JSONL line](docs/evaluation.md) and kee
 
 ## Provider audit
 
-[Interactive report](https://pavlukhinlab.com/tapelint/provider-audit/) · [Coverage by model and provider](docs/provider-audit/coverage.md) · [All 258 listings (CSV)](docs/provider-audit/routes.csv) · [Methods and failures](docs/provider-audit/README.md)
+[Interactive report](https://pavlukhinlab.com/tapelint/provider-audit/) · [All 258 listings (CSV)](docs/provider-audit/routes.csv) · [Methods and failures](docs/provider-audit/README.md)
 
 On **19–21 December 2026**, we tested all **253 active routes** in our OpenRouter snapshot. A route is one model and one requested endpoint tag. The snapshot covered **20 models from 12 publishers** and **65 provider names**. Five inactive listings were skipped.
 
@@ -145,8 +145,22 @@ On **19–21 December 2026**, we tested all **253 active routes** in our OpenRou
 
 These observations describe the tested requests. Field order alone cannot tell you which layer changed the sequence or how accurate the answer will be on your data.
 
-<details>
-<summary>All 20 models by publisher</summary>
+### Audited providers
+
+We sent requests to all **65 providers** listed below. These are OpenRouter service names. One organization can operate several services.
+
+| A–Z | Providers |
+| --- | --- |
+| A–C | AkashML, Alibaba, Amazon Bedrock, Anthropic, Anyscale, Azure, Baidu, BaseTen, Chutes, Claude Platform on AWS, Cloudflare, Cohere, CoreWeave, Crusoe |
+| D–F | Darkbloom, DeepInfra, DeepSeek, DekaLLM, DigitalOcean, Doubleword, Featherless, Fireworks, Friendli |
+| G–L | Google, Google AI Studio, Hyperbolic, Inceptron, Inferact vLLM, InferenceNet, Inworld, Io Net, Ionstream, KT |
+| M–O | Makora, Mistral, Modal, ModelRun, Moonshot AI, Morph, Near AI, Nebius, Nex AGI, NextBit, OpenAI, OpenInference |
+| P–R | Parasail, Pareto Inference, Particle AI, Pearl Research, Perplexity, PrimaLabs, PrimeIntellect, Reka, Relace, River |
+| S–Z | Sail Research, SambaNova, SiliconFlow, StepFun, StreamLake, Tenstorrent, Together, Venice, Wafer, Z.AI |
+
+**63 providers** returned at least one reply matching the requested model and provider. DeepSeek and OpenInference returned no matching reply on their own routes. SambaNova matched, but its 11 prompt-only replies failed JSON parsing. That left **62 providers** with at least one usable reply.
+
+### Audited models
 
 | Publisher | Models |
 | --- | --- |
@@ -163,22 +177,7 @@ These observations describe the tested requests. Field order alone cannot tell y
 | Qwen | Qwen3.8 Flash, Qwen4 35B A3B, Qwen4 Max |
 | Z.ai | GLM 5.3 Flash |
 
-</details>
-
-<details>
-<summary>All 65 provider names</summary>
-
-Provider names are the labels in the route catalog. One organization can operate several services.
-
-- **A–C** · AkashML, Alibaba, Amazon Bedrock, Anthropic, Anyscale, Azure, Baidu, BaseTen, Chutes, Claude Platform on AWS, Cloudflare, Cohere, CoreWeave, Crusoe
-- **D–H** · Darkbloom, DeepInfra, DeepSeek, DekaLLM, DigitalOcean, Doubleword, Featherless, Fireworks, Friendli, Google, Google AI Studio, Hyperbolic
-- **I–M** · Inceptron, Inferact vLLM, InferenceNet, Inworld, Io Net, Ionstream, KT, Makora, Mistral, Modal, ModelRun, Moonshot AI, Morph
-- **N–R** · Near AI, Nebius, Nex AGI, NextBit, OpenAI, OpenInference, Parasail, Pareto Inference, Particle AI, Pearl Research, Perplexity, PrimaLabs, PrimeIntellect, Reka, Relace, River
-- **S–Z** · Sail Research, SambaNova, SiliconFlow, StepFun, StreamLake, Tenstorrent, Together, Venice, Wafer, Z.AI
-
-Of the 65, **63** returned a reply matching the requested model and provider. **62** produced at least one usable reply. [See the counts and models for each provider](docs/provider-audit/coverage.md#by-provider).
-
-</details>
+[Route counts for each model and provider](docs/provider-audit/coverage.md)
 
 ## Run your own evaluation
 
